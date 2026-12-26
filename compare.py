@@ -10,6 +10,7 @@ from concurrent.futures import ThreadPoolExecutor
 import io
 import json
 from pathlib import Path
+import random
 import re
 import socket
 import subprocess
@@ -75,6 +76,20 @@ def score(samples, texts):
             rows.append(dict(page=name, language=lang, mode=mode, **m))
     return dict(groups={k: summarize(v) for k, v in total.items()}, rows=rows)
 
+def against(new, old, group, mode='plain', rounds=4000):
+    """Character error rates of two readers and a 95% interval of the difference, drawing whole pages."""
+    pages = defaultdict(lambda: [0, 0, 0])
+    for i, result in enumerate((new, old)):
+        for r in result['rows']:
+            if r['language'] in group and r['mode'] == mode:
+                page = pages[r['page'].split('/')[0]]
+                page[i] += r['char_errors']
+                page[2] += r['chars']*(1-i)
+    pages, rng = list(pages.values()), random.Random(7)
+    rate = lambda some, i: sum(p[i] for p in some)/max(1, sum(p[2] for p in some))
+    spread = sorted(rate(some, 0)-rate(some, 1) for some in (rng.choices(pages, k=len(pages)) for _ in range(rounds)))
+    return dict(new=rate(pages, 0), old=rate(pages, 1), low=spread[int(.025*rounds)], high=spread[int(.975*rounds)], pages=len(pages))
+
 def run(samples, models, out, slots=3):
     out.mkdir(parents=True, exist_ok=True)
     for name, m in models.items():
@@ -90,11 +105,23 @@ def run(samples, models, out, slots=3):
 
 if __name__ == '__main__':
     p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    p.add_argument('suite', choices=['dev'])
+    p.add_argument('suite', choices=['dev', 'final'], help='final is opened once, after the checkpoint is chosen')
     p.add_argument('models', type=Path)
     p.add_argument('--gnhk', type=Path, default=Path('data/gnhk/test.parquet'))
     p.add_argument('--warlet', type=Path, default=Path('data/warlet/Examples_HTR_Model.zip'))
     p.add_argument('--out', type=Path, required=True)
+    p.add_argument('--deeds', type=Path, default=Path('data/final-nl/test.jsonl'))
+    p.add_argument('--sheets', type=Path, default=Path('data/sheets.jsonl'))
+    p.add_argument('--new', help='final: the reader to hold against all others')
     args = p.parse_args()
-    from page_eval import pages
-    run(list(pages(args.gnhk, args.warlet)), json.loads(args.models.read_text()), args.out)
+    from page_eval import final, pages
+    samples = list(pages(args.gnhk, args.warlet) if args.suite == 'dev' else final(args.gnhk, args.deeds, args.sheets))
+    models = json.loads(args.models.read_text())
+    run(samples, models, args.out)
+    if args.new:
+        results = {n: json.loads((args.out/f'{n}.json').read_text()) for n in models}
+        for name in models:
+            for title, group in (('Dutch', ['nl']), ('English', ['en', 'sheets'])):
+                if name != args.new:
+                    c = against(results[args.new], results[name], group)
+                    print(f"{title:8} {args.new} {c['new']:.2%}  {name} {c['old']:.2%}  difference {c['new']-c['old']:+.2%} ({c['low']:+.2%} to {c['high']:+.2%}, {c['pages']} pages)")

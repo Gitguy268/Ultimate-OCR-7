@@ -6,6 +6,7 @@ import tempfile
 import unittest
 
 from checker import accept
+from compare import against, score
 from page_eval import DEV, notes
 from prepare import HELD, blocks, lonely, volume
 from train7 import groups_of, load_rows
@@ -28,6 +29,14 @@ class Rules(unittest.TestCase):
         for change in (dict(source='LvW-Handwriting'), dict(source='IAM'), dict(split='test'), dict(license='CC-BY-NC-4.0'), dict(verified=False)):
             with self.assertRaises(ValueError):
                 self.load(**change)
+
+    def test_comparison_counts_errors_per_page(self):
+        samples = [('nl', f'p{i//2}/{i}', None, 'twaalf woorden') for i in range(8)]
+        good, bad = score(samples, ['twaalf woorden']*8), score(samples, ['twaalf woorde']*8)
+        c = against(good, bad, ['nl'])
+        self.assertEqual((c['new'], c['pages']), (0, 4))
+        self.assertAlmostEqual(c['old'], 1/14)
+        self.assertLess(c['high'], 0)
 
     def test_checker(self):
         row = dict(text='toezichthoudende', reading='toezichthoudende', sure=.99)

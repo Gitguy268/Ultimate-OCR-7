@@ -62,12 +62,15 @@ def notes(gnhk):
             image = Image.open(io.BytesIO(row['image']['bytes']))
             yield 'en', row['filename'], ImageOps.exif_transpose(image).convert('RGB'), ref
 
-def final(gnhk, sheets):
-    """Opened once: the GNHK test pages after the development pages, and the real Dutch and English sheets of six writers."""
+def final(gnhk, deeds, sheets):
+    """Opened once. Dutch: deeds from held-out volumes. English: the GNHK test pages after the development pages, and the sheets of six writers."""
+    for manifest, group in ((deeds, 'nl'), (sheets, 'sheets')):
+        for line in manifest.read_text(encoding='utf-8').splitlines():
+            r = json.loads(line)
+            path = manifest.parent/(r.get('file_name') or r['image'])
+            page = r['page'] if group == 'nl' else r['writer']
+            yield group, f'{page}/{path.stem}', Image.open(path).convert('RGB'), r['text']
     yield from islice(notes(gnhk), DEV, None)
-    for line in (sheets/'metadata.jsonl').read_text(encoding='utf-8').splitlines():
-        r = json.loads(line)
-        yield r['language'], f"{r['writer']}/{Path(r['image']).stem}", Image.open(sheets/r['image']).convert('RGB'), r['text']
 
 def evaluate(samples, reader, auto=None):
     totals = defaultdict(Counter)
