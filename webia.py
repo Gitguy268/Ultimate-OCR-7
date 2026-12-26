@@ -9,7 +9,7 @@ def package(folder):
     hashes=dict(line.split('  ',1)[::-1] for line in (folder/'SHA256SUMS').read_text().splitlines())
     for q in ['Q5_K_M','Q8_0']:
         key=f'{folder.name}-{q}'
-        if folder.name not in ('Ultimate-OCR-6','Ultimate-OCR-6-Autocorrect'):
+        if folder.name not in ('Ultimate-OCR-7','Ultimate-OCR-6-Autocorrect'):
             raise ValueError('Unknown model')
         out=folder.parent/'Webia'/key
         files=[]

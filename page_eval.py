@@ -3,6 +3,7 @@ import argparse
 from collections import Counter, defaultdict
 import hashlib
 import io
+from itertools import islice
 import json
 from pathlib import Path
 import sys
@@ -15,6 +16,7 @@ from benchmark import measure, summarize
 from ocr import Reader, guard_rewrite, thumbnail
 
 GNHK = '0394cdaad9ef1254c752dd5a0c016784041af3c58d29ee537a8869b6c8e48922'
+DEV = 12
 WARLET = 'dfa37fb96d88af4e1e4a4560b288e0882ae6cc986c123712628dbcffa3797fa2'
 
 def checked(path, expected):
@@ -33,7 +35,7 @@ def english(annotations):
     return '\n'.join(' '.join(t.strip() for _, t in sorted(lines[k])) for k in sorted(lines))
 
 def pages(gnhk, warlet):
-    import pyarrow.parquet as pq
+    """The 18 development pages: 6 Dutch letters and the first 12 suitable GNHK test pages."""
     with ZipFile(checked(warlet, WARLET)) as archive:
         for name in sorted(archive.namelist()):
             if not name.endswith('.xml'):
@@ -44,7 +46,14 @@ def pages(gnhk, warlet):
                 raise ValueError(name)
             image = Image.open(io.BytesIO(archive.read(name[:-4]+'.jpg')))
             yield 'nl', Path(name).stem, image.convert('RGB'), '\n'.join(line.text.strip() for line in lines)
-    count = 0
+    found = list(islice(notes(gnhk), DEV))
+    if len(found) < DEV:
+        raise ValueError('Missing English test pages')
+    yield from found
+
+def notes(gnhk):
+    """GNHK test pages with only readable handwriting, in file order."""
+    import pyarrow.parquet as pq
     for batch in pq.ParquetFile(checked(gnhk, GNHK)).iter_batches(batch_size=4):
         for row in batch.to_pylist():
             ref = english(json.loads(row['annotations']))
@@ -52,10 +61,13 @@ def pages(gnhk, warlet):
                 continue
             image = Image.open(io.BytesIO(row['image']['bytes']))
             yield 'en', row['filename'], ImageOps.exif_transpose(image).convert('RGB'), ref
-            count += 1
-            if count == 12:
-                return
-    raise ValueError('Missing English test pages')
+
+def final(gnhk, sheets):
+    """Opened once: the GNHK test pages after the development pages, and the real Dutch and English sheets of six writers."""
+    yield from islice(notes(gnhk), DEV, None)
+    for line in (sheets/'metadata.jsonl').read_text(encoding='utf-8').splitlines():
+        r = json.loads(line)
+        yield r['language'], f"{r['writer']}/{Path(r['image']).stem}", Image.open(sheets/r['image']).convert('RGB'), r['text']
 
 def evaluate(samples, reader, auto=None):
     totals = defaultdict(Counter)

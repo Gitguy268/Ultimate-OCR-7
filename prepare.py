@@ -1,0 +1,184 @@
+"""Turn the outside sources into one folder of images and a train.jsonl with source, licence and credit on every row.
+
+python prepare.py gnhk train0.parquet train1.parquet --out DIR
+python prepare.py haarlem GT_DIR IMAGE_DIR --out DIR
+python prepare.py crossouts train.parquet --out DIR
+python prepare.py synth shard.parquet ... --out DIR
+"""
+import argparse
+from collections import Counter, defaultdict
+import hashlib
+import io
+import json
+from pathlib import Path
+import random
+import re
+import xml.etree.ElementTree as ET
+
+from PIL import Image, ImageOps
+
+STRUCK = '[doorgehaald]'
+CREDIT = {
+    'GNHK': ('CC-BY-4.0', 'A. W. C. Lee, J. Chung and M. Lee, GNHK, ICDAR 2021', 'https://github.com/GoodNotes/GNHK-dataset'),
+    'Haarlem notarial deeds': ('CC-BY-4.0', 'Noord-Hollands Archief and Nationaal Archief', 'https://doi.org/10.5281/zenodo.3906480'),
+    'Cross-outs': ('CC-BY-4.0', 'G. H. Pathirage and others, IJDAR 2026', 'https://doi.org/10.1007/s10032-026-00603-8'),
+    'SYNTH-OCR': ('Apache-2.0', 'PleIAs', 'https://huggingface.co/datasets/PleIAs/SYNTH-OCR'),
+}
+
+def volume(page):
+    return page.rsplit('_', 1)[0]
+
+HELD = set(json.loads(Path(__file__).with_name('haarlem-held-out.json').read_text()))  # the volumes of the archive's own validation pages
+
+class Writer:
+    def __init__(self, out, source):
+        self.folder, self.source, self.count = out/source.lower().replace(' ', '-'), source, Counter()
+        self.folder.mkdir(parents=True)
+        self.manifest = (self.folder/'train.jsonl').open('w', encoding='utf-8')
+
+    def add(self, image, text, language, writer, page, kind, edge=1400, split='train'):
+        image = image.convert('RGB')
+        image.thumbnail((edge, edge), Image.Resampling.LANCZOS)
+        if min(image.size) < 16 or not text.strip():
+            return
+        buf = io.BytesIO()
+        image.save(buf, 'JPEG', quality=88)
+        raw, name = buf.getvalue(), f'{sum(self.count.values()):05}.jpg'
+        (self.folder/name).write_bytes(raw)
+        license, credit, origin = CREDIT[self.source]
+        print(json.dumps(dict(image=name, text=text, corrected=text, language=language, writer=writer, page=page, category=kind, split=split, source=self.source,
+                              license=license, attribution=credit, origin=origin, writing_type='printed' if self.source == 'SYNTH-OCR' else 'handwritten', transforms=['crop', f'max edge {edge}'],
+                              verified=True, training_rights_verified=True, sha256=hashlib.sha256(raw).hexdigest()), ensure_ascii=False), file=self.manifest)
+        self.count[kind] += 1
+
+def rows(files):
+    import pyarrow.parquet as pq
+    for file in files:
+        for batch in pq.ParquetFile(file).iter_batches(batch_size=4):
+            yield from batch.to_pylist()
+
+def blocks(r, lines, most):
+    """Split lines (box, text or None) into runs of 1 to `most` usable neighbours."""
+    run = []
+    for line in [*lines, (None, None)]:
+        if line[1] is None:
+            while run:
+                n = min(len(run), r.choice([1, 1, *range(2, most+1)]))
+                yield run[:n]
+                run = run[n:]
+        else:
+            run.append(line)
+
+def around(boxes):
+    return min(b[0] for b in boxes), min(b[1] for b in boxes), max(b[2] for b in boxes), max(b[3] for b in boxes)
+
+def cut(image, part, every):
+    """Crop a run of lines with a margin. None if much of another line would be in the picture."""
+    box = around([b for b, _ in part])
+    height = sum(b[3]-b[1] for b, _ in part)/len(part)
+    m = .18*height
+    box = max(0, box[0]-2*m), max(0, box[1]-m), min(image.width, box[2]+2*m), min(image.height, box[3]+m)
+    mine = {id(b) for b, _ in part}
+    for b, _ in every:
+        if id(b) not in mine:
+            seen = min(b[3], box[3])-max(b[1], box[1])
+            if seen > .35*(b[3]-b[1]) and min(b[2], box[2])-max(b[0], box[0]) > 0:
+                return None
+    return image.crop(tuple(round(v) for v in box))
+
+def gnhk(args):
+    w, r = Writer(args.out, 'GNHK'), random.Random(7)
+    for row in rows(args.input):
+        image = ImageOps.exif_transpose(Image.open(io.BytesIO(row['image']['bytes']))).convert('RGB')  # the word boxes belong to the turned photo
+        found = defaultdict(list)
+        for word in json.loads(row['annotations']):
+            p = word['polygon']
+            xs, ys = [p[f'x{i}'] for i in range(4)], [p[f'y{i}'] for i in range(4)]
+            text = word['text'].strip()
+            text = STRUCK if text == '%SC%' else None if not text or re.fullmatch(r'[%#]\w+[%#]', text) else text
+            found[word['line_idx']].append((min(xs), (min(xs), min(ys), max(xs), max(ys)), text, word['type']))
+        lines = []
+        for k in sorted(found):
+            words = sorted(found[k], key=lambda v: v[0])
+            fine = all(t for _, _, t, _ in words)
+            lines.append((around([b for _, b, _, _ in words]), ' '.join(t for _, _, t, _ in words) if fine else None))
+        name = row['filename']
+        if all(t for _, t in lines) and len(lines) > 1 and sum(len(t) for _, t in lines) < 1500:
+            w.add(image, '\n'.join(t for _, t in lines), 'en', name, name, 'page')
+        for part in blocks(r, lines, 6):
+            crop = cut(image, part, lines)
+            if crop:
+                w.add(crop, '\n'.join(t for _, t in part), 'en', name, name, 'line' if len(part) == 1 else 'block')
+    return w
+
+def haarlem(args):
+    w, r = Writer(args.out, 'Haarlem notarial deeds'), random.Random(7)
+    ground, folder = args.input
+    images = {p.name: p for p in folder.rglob('*.jpg') if not p.name.startswith('.')}
+    files = sorted(ground.glob('*.xml'))
+    r.shuffle(files)
+    for file in files:
+        if sum(w.count.values()) >= args.limit:
+            break
+        if (volume(file.stem) in HELD) != args.final:
+            continue
+        page = ET.parse(file).getroot().find('{*}Page')
+        path = images.get(page.get('imageFilename'))
+        if path is None:
+            continue
+        image, taken = Image.open(path).convert('RGB'), 0
+        k = image.width/int(page.get('imageWidth'))
+        for region in page.iter('{*}TextRegion'):
+            lines = []
+            for line in region.findall('{*}TextLine'):
+                base = [tuple(float(v)*k for v in p.split(',')) for p in line.find('{*}Baseline').get('points').split()]
+                text = (line.findtext('{*}TextEquiv/{*}Unicode') or '').strip()
+                custom = line.get('custom', '')
+                bad = not text or 'unclear' in custom or 'gap' in custom or 'abbrev' in custom or re.search(r'[^\w\s.,:;!?()/"\'&=+*%€ƒ£°½¼¾„”“’‘–-]', text)
+                lines.append((base, None if bad else text))
+            middle = sorted((sum(y for _, y in b)/len(b)) for b, _ in lines)
+            gaps = sorted(b-a for a, b in zip(middle, middle[1:]) if b-a > 8)
+            if not gaps:
+                continue
+            step = gaps[len(gaps)//2]  # the usual distance between two baselines
+            lines = [((min(x for x, _ in b), min(y for _, y in b)-.75*step, max(x for x, _ in b), max(y for _, y in b)+.32*step), t) for b, t in lines]
+            for part in blocks(r, lines, 6):
+                box = around([b for b, _ in part])
+                if taken < args.per_page and max(b[3]-b[1] for b, _ in part) < 1.6*step and sum(len(t) for _, t in part) > 8:
+                    crop = image.crop(tuple(round(v) for v in (max(0, box[0]-.3*step), max(0, box[1]), min(image.width, box[2]+.3*step), min(image.height, box[3]))))
+                    w.add(crop, '\n'.join(t for _, t in part), 'nl', file.stem, file.stem, 'line' if len(part) == 1 else 'block', split='test' if args.final else 'train')
+                    taken += 1
+    return w
+
+def crossouts(args):
+    w, r = Writer(args.out, 'Cross-outs'), random.Random(7)
+    pool = list(rows(args.input))
+    r.shuffle(pool)
+    want = Counter(clean=args.limit*3//4, struck=args.limit//4)
+    for row in pool:
+        kind = 'clean' if row['label'] == 'clean' else 'struck'
+        if row['label'] != 'mix' and w.count[kind] < want[kind]:
+            w.add(Image.open(io.BytesIO(row['image']['bytes'])), row['text'] if kind == 'clean' else STRUCK, 'en', 'unknown', 'word', kind)
+    return w
+
+def synth(args):
+    w = Writer(args.out, 'SYNTH-OCR')
+    for row in rows(args.input):
+        if row['language'] not in ('nl', 'en') or w.count[row['language']] >= args.limit//2:
+            continue
+        lines = [v['text'].strip() for v in json.loads(row['lines']) if v['text'].strip()]
+        text = '\n'.join(lines)
+        if 40 < len(text) < 2200:
+            w.add(Image.open(io.BytesIO(row['image']['bytes'])), text, row['language'], 'print', row['page_id'], row['language'])
+    return w
+
+if __name__ == '__main__':
+    p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    p.add_argument('source', choices=['gnhk', 'haarlem', 'crossouts', 'synth'])
+    p.add_argument('input', type=Path, nargs='+')
+    p.add_argument('--out', type=Path, required=True)
+    p.add_argument('--limit', type=int, default=3000)
+    p.add_argument('--per-page', type=int, default=3)
+    p.add_argument('--final', action='store_true', help='haarlem: cut the held-out volumes for the final test instead')
+    args = p.parse_args()
+    print(args.source, dict(globals()[args.source](args).count))

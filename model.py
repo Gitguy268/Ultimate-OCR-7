@@ -13,11 +13,11 @@ FULL = 'Transcribe all visible text in reading order, including headers, tables 
 ROOT = Path(__file__).resolve().parent
 
 def name(ac):
-    return 'Ultimate-OCR-6' + ('-Autocorrect' if ac else '')
+    return 'Ultimate-OCR-6-Autocorrect' if ac else 'Ultimate-OCR-7'
 
 def load(ac, base=None):
     stage = Path(os.getenv('OCR5_DIR','/Volumes/SDrive/Ultimate-OCR-5/build'))
-    src = base or str(stage / name(ac).replace('-6','-5'))
+    src = base or str(stage / ('Ultimate-OCR-5'+('-Autocorrect' if ac else '')))
     torch.set_num_threads(int(os.getenv('OCR_THREADS','4')))
     proc = AutoProcessor.from_pretrained(src, local_files_only=True)
     net = AutoModelForImageTextToText.from_pretrained(src, local_files_only=True, dtype=torch.float32).eval()
@@ -75,6 +75,14 @@ def adapt(net, checkpoint=None, rank=8, vision=False):
             for k,v in params.items():
                 v.copy_(weights[k])
     return params
+
+def adapt_all(net, rank=32):
+    """Residuals on every projection of the image encoder, the merger and the language layers."""
+    names = [n for n, m in net.named_modules() if isinstance(m, nn.Linear) and n != 'lm_head' and not n.endswith(('in_proj_a', 'in_proj_b'))]
+    for n in names:
+        parent, key = n.rsplit('.', 1)
+        setattr(net.get_submodule(parent), key, Delta(net.get_submodule(n), rank))
+    return {k: v for k, v in net.named_parameters() if v.requires_grad}
 
 @torch.inference_mode()
 def generate(net, proc, im, prompt=EXTRACT, limit=768):

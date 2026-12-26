@@ -1,0 +1,64 @@
+"""Version 7: what may be trained on, and the label checker. The data tests need the prepared folders in data/."""
+import json
+from pathlib import Path
+import re
+import tempfile
+import unittest
+
+from checker import accept
+from page_eval import DEV, notes
+from prepare import HELD, blocks, volume
+from train7 import load_rows
+
+ROW = dict(image='a.jpg', text='een', corrected='een', language='nl', writer='w', page='p', category='line', split='train', source='PenGPT', license='CC0-1.0', attribution='x',
+           origin='y', transforms=[], verified=True, training_rights_verified=True, sha256='0')
+DATA = Path(__file__).with_name('data')
+
+def words(text):
+    return ' '.join(re.findall(r'\w+', text.lower()))
+
+class Rules(unittest.TestCase):
+    def load(self, **change):
+        with tempfile.TemporaryDirectory() as d:
+            Path(d, 'train.jsonl').write_text(json.dumps(dict(ROW, **change))+'\n')
+            return load_rows([d])
+
+    def test_only_listed_sources(self):
+        self.assertEqual(len(self.load()['PenGPT']), 1)
+        for change in (dict(source='LvW-Handwriting'), dict(source='IAM'), dict(split='test'), dict(license='CC-BY-NC-4.0'), dict(verified=False)):
+            with self.assertRaises(ValueError):
+                self.load(**change)
+
+    def test_checker(self):
+        row = dict(text='toezichthoudende', reading='toezichthoudende', sure=.99)
+        self.assertTrue(accept(row, .9))
+        self.assertFalse(accept(dict(row, reading='toezichthoudendende'), .9))
+        self.assertFalse(accept(dict(row, sure=.5), .9))
+
+    def test_held_out_volume_is_skipped(self):
+        page = sorted(HELD)[0]+'_0001'
+        self.assertEqual(volume(page), sorted(HELD)[0])
+        self.assertEqual(self.load(source='Haarlem notarial deeds', license='CC-BY-4.0', page=page), {})
+
+    def test_blocks_keep_order_and_stop_at_unreadable_lines(self):
+        import random
+        lines = [(i, None if i == 3 else str(i)) for i in range(9)]
+        runs = list(blocks(random.Random(1), lines, 4))
+        self.assertEqual([t for run in runs for _, t in run], [str(i) for i in range(9) if i != 3])
+        self.assertFalse(any({'2', '4'} <= {t for _, t in run} for run in runs))
+
+    @unittest.skipUnless((DATA/'gnhk/test.parquet').exists(), 'needs the prepared data')
+    def test_no_final_page_or_sentence_in_training(self):
+        rows = [json.loads(line) for m in DATA.rglob('*.jsonl') if m.name == 'train.jsonl' for line in m.read_text(encoding='utf-8').splitlines()]
+        pages = {r['page'] for r in rows}
+        test = [(n, t) for _, n, _, t in notes(DATA/'gnhk/test.parquet')]
+        self.assertGreater(len(test), DEV)
+        self.assertFalse(pages & {n for n, _ in test})
+        lines = {words(line) for _, t in test[DEV:] for line in t.splitlines() if len(line.split()) > 3}
+        sheets = Path.home()/'LvW-Handwriting/scans/sentences.jsonl'
+        lines |= {words(json.loads(line)['text']) for line in sheets.read_text().splitlines()} if sheets.exists() else set()
+        seen = {words(line) for r in rows for line in r['text'].splitlines()}
+        self.assertFalse({s for s in lines & seen if len(s.split()) > 3})
+
+if __name__ == '__main__':
+    unittest.main()

@@ -86,9 +86,8 @@ class NoteTests(unittest.TestCase):
         from safetensors.torch import save_file
         with tempfile.TemporaryDirectory() as d:
             root = Path(d)
-            (root/'reader').mkdir()
             (root/'model.safetensors').write_bytes(b'unrelated base')
-            path = root/'reader/adapter.safetensors'
+            path = root/'adapter.safetensors'
             save_file({'tensor':torch.ones(1)},path,metadata=dict(model='reader',examples='1',base_sha256='wrong'))
             with patch('merge.shutil.disk_usage') as disk:
                 disk.return_value.free = 20*1024**3

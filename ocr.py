@@ -51,7 +51,7 @@ def vision_paths():
 class Reader:
     def __init__(self, ac=False, folder=None, quant=None):
         self.ac=ac
-        self.name='Ultimate-OCR-6'+('-Autocorrect' if ac else '')
+        self.name='Ultimate-OCR-6-Autocorrect' if ac else 'Ultimate-OCR-7'
         self.folder=Path(folder) if folder else ROOT/'build'/self.name
         self.quant=quant or ('Q8_0' if any(self.folder.glob('*-Q8_0.gguf')) else 'Q5_K_M')
         self.loaded=None
@@ -276,7 +276,7 @@ def handwriting(im,reader,args,profile=None):
 def correct(im,content,reader,args):
     if not args.autocorrect or not content:
         return content,[]
-    folder=args.auto_dir or reader.folder.with_name(reader.folder.name+'-Autocorrect')
+    folder=args.auto_dir or reader.folder.with_name('Ultimate-OCR-6-Autocorrect')
     revised=Reader(True,folder,args.quant)(thumbnail(im,1600))
     return guard_rewrite(content,revised)
 

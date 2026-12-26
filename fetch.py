@@ -26,7 +26,7 @@ def get(repo, filename, directory, expected=None):
     tmp.replace(dst)
 
 def setup(ac,quant):
-    model='Ultimate-OCR-6'+('-Autocorrect' if ac else '')
+    model='Ultimate-OCR-6-Autocorrect' if ac else 'Ultimate-OCR-7'
     repo='Lucasgitguy-co/'+model
     with urllib.request.urlopen(f'https://huggingface.co/{repo}/resolve/main/SHA256SUMS',timeout=40) as r:
         hashes={line.split()[1]:line.split()[0] for line in r.read().decode().splitlines() if line}

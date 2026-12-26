@@ -1,4 +1,4 @@
-"""Offline Ultimate-OCR-6-Studio for a single image."""
+"""Offline Ultimate-OCR-7-Studio for a single image."""
 import argparse
 import hashlib
 from pathlib import Path
@@ -234,7 +234,7 @@ if __name__=='__main__':
     reader=Reader(folder=args.model_dir,quant=args.quant)
     result=handwriting(im,reader,args,profile)
     if args.autocorrect:
-        proposed=Reader(True,reader.folder.with_name(reader.folder.name+'-Autocorrect'),args.quant)(thumbnail(im,1600))
+        proposed=Reader(True,reader.folder.with_name('Ultimate-OCR-6-Autocorrect'),args.quant)(thumbnail(im,1600))
         safe,flags=guard_rewrite(result.text,proposed)
         result.notes.extend(flag for flag in flags if flag.startswith("Rejected"))
         for w,token in zip(result.words,safe.split()):
