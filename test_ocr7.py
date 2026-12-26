@@ -7,7 +7,7 @@ import unittest
 
 from checker import accept
 from page_eval import DEV, notes
-from prepare import HELD, blocks, volume
+from prepare import HELD, blocks, lonely, volume
 from train7 import groups_of, load_rows
 
 ROW = dict(image='a.jpg', text='een', corrected='een', language='nl', writer='w', page='p', category='line', split='train', source='PenGPT', license='CC0-1.0', attribution='x',
@@ -34,6 +34,11 @@ class Rules(unittest.TestCase):
         self.assertTrue(accept(row, .9))
         self.assertFalse(accept(dict(row, reading='toezichthoudendende'), .9))
         self.assertFalse(accept(dict(row, sure=.5), .9))
+
+    def test_crop_with_an_unlabelled_line_is_refused(self):
+        mine, before, inside = (0, 95, 100), (0, 0, 100), (0, 50, 100)
+        self.assertTrue(lonely((0, 0, 100, 133), [mine], [mine, before], 100))
+        self.assertFalse(lonely((0, 0, 100, 133), [mine], [mine, before, inside], 100))
 
     def test_groups_hold_every_image_once_within_the_budget(self):
         from PIL import Image

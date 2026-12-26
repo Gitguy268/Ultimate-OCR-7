@@ -111,6 +111,10 @@ def gnhk(args):
                 w.add(crop, '\n'.join(t for _, t in part), 'en', name, name, 'line' if len(part) == 1 else 'block')
     return w
 
+def lonely(box, mine, every, step):
+    """No line outside `mine` has its baseline inside the crop. Baselines are (left, y, right)."""
+    return not any(b not in mine and box[1]+.12*step < b[1] < box[3] and min(b[2], box[2])-max(b[0], box[0]) > 0 for b in every)
+
 def haarlem(args):
     w, r = Writer(args.out, 'Haarlem notarial deeds'), random.Random(7)
     ground, folder = args.input
@@ -128,26 +132,35 @@ def haarlem(args):
             continue
         image, taken = Image.open(path).convert('RGB'), 0
         k = image.width/int(page.get('imageWidth'))
+        def line_at(line):
+            shape = line.find('{*}Baseline') if line.find('{*}Baseline') is not None else line.find('{*}Coords')
+            return [tuple(float(v)*k for v in p.split(',')) for p in shape.get('points').split()]
+        def flat(b):
+            return min(x for x, _ in b), sum(y for _, y in b)/len(b), max(x for x, _ in b)
+        every = [flat(line_at(line)) for line in page.findall('.//{*}TextLine')]
         for region in page.findall('.//{*}TextRegion'):
             lines = []
             for line in region.findall('{*}TextLine'):
-                base = [tuple(float(v)*k for v in p.split(',')) for p in line.find('{*}Baseline').get('points').split()]
+                base = line_at(line)
                 text = (line.findtext('{*}TextEquiv/{*}Unicode') or '').strip()
                 custom = line.get('custom', '')
-                bad = not text or 'unclear' in custom or 'gap' in custom or 'abbrev' in custom or re.search(r'[^\w\s.,:;!?()/"\'&=+*%€ƒ£°½¼¾„”“’‘–-]', text)
+                bad = not text or line.find('{*}Baseline') is None or 'unclear' in custom or 'gap' in custom or 'abbrev' in custom or 'strikethrough' in custom or re.search(r'[^\w\s.,:;!?()/"\'&+*%€ƒ£°½¼¾’‘–-]', text)
                 lines.append((base, None if bad else text))
             middle = sorted((sum(y for _, y in b)/len(b)) for b, _ in lines)
             gaps = sorted(b-a for a, b in zip(middle, middle[1:]) if b-a > 8)
             if not gaps:
                 continue
             step = gaps[len(gaps)//2]  # the usual distance between two baselines
-            lines = [((min(x for x, _ in b), min(y for _, y in b)-.75*step, max(x for x, _ in b), max(y for _, y in b)+.32*step), t) for b, t in lines]
-            for part in blocks(r, lines, 6):
+            lines = [((min(x for x, _ in b), min(y for _, y in b)-.95*step, max(x for x, _ in b), max(y for _, y in b)+.38*step), t, flat(b)) for b, t in lines]
+            own = {id(b): f for b, _, f in lines}
+            for part in blocks(r, [(b, t) for b, t, _ in lines], 6):
                 box = around([b for b, _ in part])
-                if taken < args.per_page and max(b[3]-b[1] for b, _ in part) < 1.6*step and sum(len(t) for _, t in part) > 8:
+                if taken < args.per_page and max(b[3]-b[1] for b, _ in part) < 1.9*step and sum(len(t) for _, t in part) > 8:
+                    taken += 1
+                    if not lonely(box, [own[id(b)] for b, _ in part], every, step):
+                        continue
                     crop = image.crop(tuple(round(v) for v in (max(0, box[0]-.3*step), max(0, box[1]), min(image.width, box[2]+.3*step), min(image.height, box[3]))))
                     w.add(crop, '\n'.join(t for _, t in part), 'nl', file.stem, file.stem, 'line' if len(part) == 1 else 'block', split='test' if args.final else 'train')
-                    taken += 1
     return w
 
 def crossouts(args):

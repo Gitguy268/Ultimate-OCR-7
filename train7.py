@@ -160,12 +160,17 @@ def main():
             break
         opt.param_groups[0]['lr'] = args.lr*min(1, (seen+args.accumulate)/800)*(.05+.95*.5*(1+math.cos(math.pi*progress)))
         for x, asks in next(feed):
-            value = losses(net, x, asks, device, half)
-            if not torch.isfinite(value).all():
-                skipped += len(value)
-                continue
-            scaler.scale(value.sum()/args.accumulate).backward()
-            running += value.tolist()
+            try:
+                value = losses(net, x, asks, device, half)
+                if not torch.isfinite(value).all():
+                    skipped += len(value)
+                    continue
+                scaler.scale(value.sum()/args.accumulate).backward()
+                running += value.tolist()
+            except torch.OutOfMemoryError:
+                skipped += len(asks)
+                value = None
+                torch.cuda.empty_cache()
         scaler.unscale_(opt)
         torch.nn.utils.clip_grad_norm_(list(params.values()), 1.)
         scaler.step(opt)
