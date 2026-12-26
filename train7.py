@@ -176,6 +176,8 @@ def main():
         scaler.step(opt)
         scaler.update()
         opt.zero_grad(set_to_none=True)
+        if device == 'mps':
+            torch.mps.empty_cache()  # it keeps a buffer for every new image size: 25 GB after 700 examples
         seen += args.accumulate
         if seen % 200 == 0:
             print(seen, round(sum(running[-200:])/max(1, len(running[-200:])), 4), f'{(time.monotonic()-start)/seen:.2f} s each', 'skipped', skipped, flush=True)
