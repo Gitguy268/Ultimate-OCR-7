@@ -8,7 +8,7 @@ import unittest
 from checker import accept
 from page_eval import DEV, notes
 from prepare import HELD, blocks, volume
-from train7 import load_rows
+from train7 import groups_of, load_rows
 
 ROW = dict(image='a.jpg', text='een', corrected='een', language='nl', writer='w', page='p', category='line', split='train', source='PenGPT', license='CC0-1.0', attribution='x',
            origin='y', transforms=[], verified=True, training_rights_verified=True, sha256='0')
@@ -34,6 +34,14 @@ class Rules(unittest.TestCase):
         self.assertTrue(accept(row, .9))
         self.assertFalse(accept(dict(row, reading='toezichthoudendende'), .9))
         self.assertFalse(accept(dict(row, sure=.5), .9))
+
+    def test_groups_hold_every_image_once_within_the_budget(self):
+        from PIL import Image
+        images = [Image.new('L', (32*w, 32*w)) for w in (30, 4, 10, 11, 40, 5)]
+        parts = list(groups_of(images, 1000))
+        self.assertEqual(sorted(i for p in parts for i in p), list(range(6)))
+        for p in parts:
+            self.assertTrue(len(p) == 1 or max(images[i].width for i in p)**2/1024*len(p) <= 1000)
 
     def test_held_out_volume_is_skipped(self):
         page = sorted(HELD)[0]+'_0001'

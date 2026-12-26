@@ -4,6 +4,7 @@ python train7.py BASE OUT --data DIR [DIR ...] --dev dev.jsonl --minutes 240
 Every folder holds a train.jsonl. Rows must pass sources.approved().
 """
 import argparse
+from concurrent.futures import ThreadPoolExecutor
 import hashlib
 import json
 import math
@@ -54,6 +55,56 @@ def picture(row, r=None, edge=1280):
     k = 64/min(im.size)
     return im.resize((max(64, round(im.width*k)), max(64, round(im.height*k)))) if k > 1 else im
 
+def collate(proc, images, texts):
+    """Right-padded batch. Returns the inputs and a mask of the positions that predict an answer token."""
+    one = [inputs(proc, im, EXTRACT, text) for im, text in zip(images, texts)]
+    size, pad = max(x['input_ids'].size(1) for x, _ in one), proc.tokenizer.pad_token_id
+    x = {k: torch.cat([v[k] for v, _ in one]) for k in ('pixel_values', 'image_grid_thw')}
+    for k in one[0][0]:
+        if k not in x:
+            x[k] = torch.cat([torch.nn.functional.pad(v[k], (0, size-v[k].size(1)), value=pad if k == 'input_ids' else 0) for v, _ in one])
+    asks = torch.zeros_like(x['input_ids'], dtype=torch.bool)
+    for i, (v, y) in enumerate(one):
+        n = v['input_ids'].size(1)
+        asks[i, n-y.size(1)-1:n-1] = True
+    return x, asks
+
+def groups_of(images, tokens):
+    """Indices of similar-sized images whose padded batch stays under `tokens` image tokens."""
+    size = [im.width*im.height/1024 for im in images]
+    part = []
+    for i in sorted(range(len(images)), key=size.__getitem__):
+        if part and size[i]*(len(part)+1) > tokens:
+            yield part
+            part = []
+        part.append(i)
+    yield part
+
+def batches(proc, groups, args):
+    """Prepared steps of `accumulate` examples, made in the background so the GPU does not wait."""
+    feed = stream(groups, args.seed)
+    def make(rows):
+        images = [picture(row, random.Random(seed), args.edge) for row, seed in rows]
+        return [collate(proc, [images[i] for i in g], [rows[i][0]['text'] for i in g]) for g in groups_of(images, args.tokens)]
+    with ThreadPoolExecutor(3) as pool:
+        waiting = []
+        while True:
+            while len(waiting) < 8:
+                waiting.append(pool.submit(make, [(row, r.random()) for row, r in (next(feed) for _ in range(args.accumulate))]))
+            yield waiting.pop(0).result()
+
+def losses(net, x, asks, device, half):
+    """Mean loss of each example."""
+    x = {k: v.to(device, half if k == 'pixel_values' else None) for k, v in x.items()}
+    asks = asks.to(device)
+    with torch.autocast(device, half, enabled=half != torch.float32):
+        hidden = net.model(**x, use_cache=False).last_hidden_state
+        logits = net.lm_head(hidden[asks])
+    each = torch.nn.functional.cross_entropy(logits.float(), x['input_ids'][:, 1:][asks[:, :-1]], reduction='none')
+    owner = asks.nonzero()[:, 0]
+    total = torch.zeros(len(asks), device=device).index_add_(0, owner, each)
+    return total/asks.sum(1)
+
 def main():
     p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     p.add_argument('base', type=Path)
@@ -63,6 +114,8 @@ def main():
     p.add_argument('--minutes', type=float, default=240)
     p.add_argument('--examples', type=int, default=24000)
     p.add_argument('--accumulate', type=int, default=8)
+    p.add_argument('--tokens', type=int, default=2600, help='image tokens on the GPU at once')
+    p.add_argument('--edge', type=int, default=1280, help='longest side of a training image')
     p.add_argument('--rank', type=int, default=32)
     p.add_argument('--lr', type=float, default=2e-4)
     p.add_argument('--every', type=int, default=2000, help='examples between checks')
@@ -70,7 +123,7 @@ def main():
     args = p.parse_args()
     from transformers import AutoModelForImageTextToText, AutoProcessor
     device = 'cuda' if torch.cuda.is_available() else 'mps'
-    half = torch.float16 if device == 'cuda' else torch.float32
+    half = torch.float16 if device == 'cuda' else torch.bfloat16
     torch.manual_seed(args.seed)
     args.out.mkdir(parents=True)
     with (args.base/'model.safetensors').open('rb') as f:
@@ -81,30 +134,23 @@ def main():
     for v in params.values():
         v.data = v.data.float()
     net.to(device)
-    net.model.language_model.gradient_checkpointing_enable()
+    net.gradient_checkpointing_enable()
     net.train()
     opt = torch.optim.AdamW(params.values(), lr=args.lr, weight_decay=.01)
     scaler = torch.amp.GradScaler(device, enabled=device == 'cuda')
     groups = load_rows(args.data)
     print({k: len(v) for k, v in groups.items()}, sum(v.numel() for v in params.values()), 'parameters', flush=True)
     dev = [json.loads(line) for line in args.dev.read_text(encoding='utf-8').splitlines()]
-    def loss(im, text):
-        x, y = inputs(proc, im, EXTRACT, text)
-        x = x.to(device)
-        x['pixel_values'] = x['pixel_values'].to(half)
-        with torch.autocast(device, half, enabled=device == 'cuda'):
-            logits = net(**x, use_cache=False, logits_to_keep=y.size(1)+1).logits
-        return torch.nn.functional.cross_entropy(logits[0, :-1].float(), y[0].to(device))
     @torch.no_grad()
     def check():
         net.eval()
         out = {}
         for lang in ('nl', 'en'):
-            part = [loss(picture(dict(path=args.dev.parent/d['image'])), d['text']).item() for d in dev if d['language'] == lang]
+            part = [losses(net, *collate(proc, [picture(dict(path=args.dev.parent/d['image']), edge=args.edge)], [d['text']]), device, half).item() for d in dev if d['language'] == lang]
             out[lang] = round(sum(part)/len(part), 4)
         net.train()
         return out
-    history, start, feed = [dict(examples=0, dev=check())], time.monotonic(), stream(groups, args.seed)
+    history, start, feed = [dict(examples=0, dev=check())], time.monotonic(), batches(proc, groups, args)
     print(history[-1], flush=True)
     seen, running, skipped = 0, [], 0
     while seen < args.examples:
@@ -113,14 +159,13 @@ def main():
         if progress >= 1:
             break
         opt.param_groups[0]['lr'] = args.lr*min(1, (seen+args.accumulate)/800)*(.05+.95*.5*(1+math.cos(math.pi*progress)))
-        for _ in range(args.accumulate):
-            row, r = next(feed)
-            value = loss(picture(row, r), row['text'])
-            if not torch.isfinite(value):
-                skipped += 1
+        for x, asks in next(feed):
+            value = losses(net, x, asks, device, half)
+            if not torch.isfinite(value).all():
+                skipped += len(value)
                 continue
-            scaler.scale(value/args.accumulate).backward()
-            running.append(value.item())
+            scaler.scale(value.sum()/args.accumulate).backward()
+            running += value.tolist()
         scaler.unscale_(opt)
         torch.nn.utils.clip_grad_norm_(list(params.values()), 1.)
         scaler.step(opt)

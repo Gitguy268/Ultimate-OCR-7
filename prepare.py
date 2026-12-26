@@ -128,7 +128,7 @@ def haarlem(args):
             continue
         image, taken = Image.open(path).convert('RGB'), 0
         k = image.width/int(page.get('imageWidth'))
-        for region in page.iter('{*}TextRegion'):
+        for region in page.findall('.//{*}TextRegion'):
             lines = []
             for line in region.findall('{*}TextLine'):
                 base = [tuple(float(v)*k for v in p.split(',')) for p in line.find('{*}Baseline').get('points').split()]
