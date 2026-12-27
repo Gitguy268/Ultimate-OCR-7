@@ -121,6 +121,58 @@ class Ink:
                 break
         return spelled, *scores
 
+    @torch.no_grad()
+    def quick(self, image, text, trust=.4, most=8, margin=8., all_words=False):
+        """The verdict of `score` and of a reading for a fraction of the work: (would it read exactly this, smallest lead, [(gap, lead)] of the words worked out).
+
+        One pass over the label shows whether every token is the likeliest one, and per word how far the first wrong token of its best rival stays behind.
+        shortcut: words whose rivals stay `margin` behind there are not worked out, measure again before using another reader."""
+        words = [[w, *(w[:len(w)-len(w.lstrip())]+v for v in sorted(near(w.strip())))] for w in re.findall(r'\s*\S+', text)]
+        codes = [[self.encode(s) for s in options] for options in words]
+        label, sides = [t for options in codes for t in options[0]]+[self.end], (self.look(image), self.empty)
+        def heads(side, ids):
+            cache, last, place, _ = side
+            return self.net.lm_head(torch.cat([last, self.step(copy.deepcopy(cache), place, torch.tensor([ids[:-1]], device=self.device))], 1)[0]).float().log_softmax(-1)
+        seen, whole = heads(sides[0], label), self.encode(text)+[self.end]
+        told = seen if whole == label else heads(sides[0], whole)
+        best, top = told.max(-1)[0].tolist(), told.argmax(-1).tolist()
+        mine, spell = told[torch.arange(len(whole), device=self.device), torch.tensor(whole, device=self.device)].tolist(), self.proc.tokenizer.decode
+        for j, (t, x) in enumerate(zip(whole, top)):  # the same word in other pieces is no other reading
+            if x != t and not (mine[j] > best[j]-2 and x != self.end and spell(whole[j:-1]).startswith(spell([x]))):
+                return False, None, []
+        lead = seen-trust*heads(sides[1], label)
+        own = lead[torch.arange(len(label), device=self.device), torch.tensor(label, device=self.device)]
+        doubt, start = [], 0
+        for i, options in enumerate(codes):
+            follow = codes[i+1][0][:1] if i+1 < len(codes) else [self.end]
+            mine = options[0]+follow
+            first = [next((j for j, (x, y) in enumerate(zip(s+follow, mine)) if x != y), min(len(s), len(mine)-1)) for s in options[1:]]
+            token = [(s+follow)[j] for s, j in zip(options[1:], first)]
+            if token:
+                at = torch.tensor(first, device=self.device)
+                hope = lead[start+at, torch.tensor(token, device=self.device)]
+                left = own[start:start+len(mine)].flip(0).cumsum(0).flip(0)
+                doubt.append((start, options, follow, hope, (left[at]-hope).min()))
+            start += len(options[0])
+        gaps = torch.stack([d[-1] for d in doubt]).tolist() if doubt else []
+        worst, worked = math.inf, []
+        for gap, (start, options, follow, hope, _) in sorted(zip(gaps, doubt), key=lambda x: x[0]):
+            if gap > margin:
+                break
+            part = [options[j]+follow for j in [0, *(1+j for j in hope.topk(min(most, len(hope))).indices.tolist())]]
+            scores = []
+            for cache, last, place, _ in sides:
+                cache = copy.deepcopy(cache)
+                if start:
+                    last = self.step(cache, place, torch.tensor([label[:start]], device=self.device))[:, -1:]
+                scores.append(self.rows(cache, last, place+start, part))
+            here = judge(dict(ink=scores[:1], guess=scores[1:]), trust)
+            worst = min(worst, here)
+            worked.append((round(gap, 2), round(here, 2)))
+            if worst <= 0 and not all_words:
+                break
+        return True, worst, worked
+
 def judge(row, trust=.4):
     """The smallest lead of any word of the label over its best rival, when `trust` of the empty-page score is taken off."""
     worst = math.inf
@@ -140,6 +192,7 @@ if __name__ == '__main__':
     p.add_argument('--seconds', type=float, default=math.inf)
     p.add_argument('--stop', type=float, default=-math.inf, help='stop at the first word that trails this far')
     p.add_argument('--every', type=int, default=1)
+    p.add_argument('--quick', action='store_true', help='only the verdict: is the label read, and does it lead (above 0)')
     args = p.parse_args()
     import time
     done = {json.loads(line)['path'] for line in args.out.read_text(encoding='utf-8').splitlines()} if args.out.exists() else set()
@@ -157,5 +210,9 @@ if __name__ == '__main__':
             with Image.open(row['path']) as image:
                 image = image.convert('RGB')
             image.thumbnail((1024, 1024))
+            if args.quick:
+                read, lead, _ = ink.quick(image, row['text'])
+                print(json.dumps(dict(path=row['path'], text=row['text'], read=read, lead=lead and round(min(lead, 99), 2)), ensure_ascii=False), file=out, flush=True)
+                continue
             spelled, seen, guess = ink.score(image, row['text'], stop=args.stop)
             print(json.dumps(dict(path=row['path'], text=row['text'], ink=[[round(v, 2) for v in w] for w in seen], guess=[[round(v, 2) for v in w] for w in guess], words=[w[0].strip() for w in spelled]), ensure_ascii=False), file=out, flush=True)
