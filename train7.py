@@ -20,7 +20,7 @@ from model import EXTRACT, adapt_all, inputs
 from prepare import HELD, volume
 from sources import approved
 
-SHARE = {'GNHK': .34, 'Haarlem notarial deeds': .2, 'PenGPT': .2, 'PenGPT misspelled': .12, 'Cross-outs': .03, 'SYNTH-OCR': .11}
+SHARE = {'GNHK': .3, 'Haarlem notarial deeds': .17, 'PenGPT': .14, 'PenGPT misspelled': .18, 'Printed misspelled': .11, 'Cross-outs': .03, 'SYNTH-OCR': .07}
 
 def load_rows(folders):
     groups = {}
@@ -130,6 +130,7 @@ def main():
     p.add_argument('--lr', type=float, default=2e-4)
     p.add_argument('--every', type=int, default=2000, help='examples between checks')
     p.add_argument('--seed', type=int, default=7)
+    p.add_argument('--start', type=Path, help='go on from this adapter')
     args = p.parse_args()
     from transformers import AutoModelForImageTextToText, AutoProcessor
     device = 'cuda' if torch.cuda.is_available() else 'mps'
@@ -141,6 +142,13 @@ def main():
     proc = AutoProcessor.from_pretrained(args.base)
     net = AutoModelForImageTextToText.from_pretrained(args.base, dtype=half).requires_grad_(False)
     params = adapt_all(net, args.rank)
+    if args.start:
+        from safetensors import safe_open
+        with safe_open(args.start, 'pt') as f:
+            if f.metadata()['base_sha256'] != base_sha or set(f.keys()) != set(params):
+                raise ValueError('This adapter belongs to another model')
+            for k, v in params.items():
+                v.data = f.get_tensor(k)
     for v in params.values():
         v.data = v.data.float()
     net.to(device)
@@ -203,7 +211,7 @@ def main():
 def save(params, args, history, base_sha, name):
     save_file({k: v.detach().half().cpu() for k, v in params.items()}, args.out/f'{name}.safetensors',
               metadata={'model': 'Ultimate-OCR-7', 'examples': str(history[-1]['examples']), 'base_sha256': base_sha})
-    (args.out/'training.json').write_text(json.dumps(dict(model='Ultimate-OCR-7', base_sha256=base_sha, rank=args.rank, lr=args.lr, seed=args.seed, old_units=args.old_units, edge=args.edge, share=SHARE,
+    (args.out/'training.json').write_text(json.dumps(dict(model='Ultimate-OCR-7', base_sha256=base_sha, rank=args.rank, lr=args.lr, seed=args.seed, old_units=args.old_units, edge=args.edge, share=SHARE, start=str(args.start.name) if args.start else None,
                                                           parameters=sum(v.numel() for v in params.values()), history=history), indent=2)+'\n')
 
 if __name__ == '__main__':
