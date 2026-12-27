@@ -53,6 +53,7 @@ class ReleaseTests(unittest.TestCase):
             items=separate(f'blk.2.{name}.weight',data)
             self.assertEqual(len(items[0][1]),k)
             np.testing.assert_array_equal(np.concatenate([v for _,v in items]),data)
+            np.testing.assert_array_equal(separate(f'blk.2.{name}.weight',data[None,None])[1][1],items[1][1])
             with self.assertRaises(ValueError):
                 separate(f'blk.2.{name}.weight',data[:-1])
         self.assertEqual(items[0][0],'blk.2.ssm_beta.weight')

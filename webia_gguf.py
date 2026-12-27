@@ -4,6 +4,8 @@ import sys
 import hashlib
 
 def separate(name,data):
+    while data.ndim>1 and data.shape[0]==1:  # newer llama.cpp pads every shape to four dimensions
+        data=data[0]
     if name.endswith('.attn_qkv_gate.weight'):
         sizes,parts=(6144,2048),('attn_qkv','attn_gate')
     elif name.endswith('.ssm_beta_alpha.weight'):
