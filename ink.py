@@ -37,20 +37,20 @@ def near(word):
     return {w for w in out if re.search(r'\w', w)}-{word}
 
 class Ink:
-    def __init__(self, base, adapter=None, older=False, device='mps', blank=(512, 96)):
+    def __init__(self, base, adapter=None, older=False, device='mps', blank=(512, 96), kind=torch.bfloat16):
         from safetensors.torch import load_file
         from transformers import AutoModelForImageTextToText, AutoProcessor
         import transformers.models.qwen3_5.modeling_qwen3_5 as qwen
         if 'chunk_size' not in getattr(qwen.torch_chunk_gated_delta_rule, 'keywords', {}):  # words are short: blocks of 64 tokens are mostly padding
             qwen.torch_chunk_gated_delta_rule = partial(qwen.torch_chunk_gated_delta_rule, chunk_size=16)
-        self.device, self.proc = device, AutoProcessor.from_pretrained(base)
-        self.net = AutoModelForImageTextToText.from_pretrained(base, dtype=torch.bfloat16).requires_grad_(False)
+        self.device, self.kind, self.proc = device, kind, AutoProcessor.from_pretrained(base)
+        self.net = AutoModelForImageTextToText.from_pretrained(base, dtype=kind).requires_grad_(False)
         if adapter:
             params, weights = adapt_all(self.net, 32), load_file(adapter)
             if set(params) != set(weights):
                 raise ValueError('This adapter belongs to another model')
             for name, value in params.items():
-                value.data = weights[name].to(torch.bfloat16)
+                value.data = weights[name].to(kind)
         self.net.to(device).eval().requires_grad_(False)
         self.encode = old_units(Path(base)/'tokenizer.json') if older else lambda t: self.proc.tokenizer.encode(t, add_special_tokens=False)
         self.end = self.proc.tokenizer.convert_tokens_to_ids('<|im_end|>')
@@ -59,7 +59,7 @@ class Ink:
     @torch.no_grad()
     def look(self, image):
         """Everything that all spellings share: the cache after the prompt, its last state and the next position."""
-        x = {k: v.to(self.device, torch.bfloat16 if k == 'pixel_values' else None) for k, v in inputs(self.proc, image, EXTRACT).items()}
+        x = {k: v.to(self.device, self.kind if k == 'pixel_values' else None) for k, v in inputs(self.proc, image, EXTRACT).items()}
         out = self.net.model(**x, use_cache=True)
         grid = x['image_grid_thw'][0]
         return out.past_key_values, out.last_hidden_state[:, -1:], self.after(x['input_ids'][0], grid), x['input_ids'].size(1)
@@ -122,6 +122,19 @@ class Ink:
         return spelled, *scores
 
     @torch.no_grad()
+    def heads(self, side, ids):
+        """Log likelihoods at every token of `ids`, which follow the prompt."""
+        cache, last, place, _ = side
+        return self.net.lm_head(torch.cat([last, self.step(copy.deepcopy(cache), place, torch.tensor([ids[:-1]], device=self.device))], 1)[0]).float().log_softmax(-1)
+
+    def reads(self, side, whole, told=None):
+        """Would it write exactly these tokens? The same word in other pieces is no other reading."""
+        told = self.heads(side, whole) if told is None else told
+        best, top = told.max(-1)[0].tolist(), told.argmax(-1).tolist()
+        mine, spell = told[torch.arange(len(whole), device=self.device), torch.tensor(whole, device=self.device)].tolist(), self.proc.tokenizer.decode
+        return all(x == t or (mine[j] > best[j]-2 and x != self.end and spell(whole[j:-1]).startswith(spell([x]))) for j, (t, x) in enumerate(zip(whole, top)))
+
+    @torch.no_grad()
     def quick(self, image, text, trust=.4, most=8, margin=8., all_words=False):
         """The verdict of `score` and of a reading for a fraction of the work: (would it read exactly this, smallest lead, [(gap, lead)] of the words worked out).
 
@@ -130,17 +143,10 @@ class Ink:
         words = [[w, *(w[:len(w)-len(w.lstrip())]+v for v in sorted(near(w.strip())))] for w in re.findall(r'\s*\S+', text)]
         codes = [[self.encode(s) for s in options] for options in words]
         label, sides = [t for options in codes for t in options[0]]+[self.end], (self.look(image), self.empty)
-        def heads(side, ids):
-            cache, last, place, _ = side
-            return self.net.lm_head(torch.cat([last, self.step(copy.deepcopy(cache), place, torch.tensor([ids[:-1]], device=self.device))], 1)[0]).float().log_softmax(-1)
-        seen, whole = heads(sides[0], label), self.encode(text)+[self.end]
-        told = seen if whole == label else heads(sides[0], whole)
-        best, top = told.max(-1)[0].tolist(), told.argmax(-1).tolist()
-        mine, spell = told[torch.arange(len(whole), device=self.device), torch.tensor(whole, device=self.device)].tolist(), self.proc.tokenizer.decode
-        for j, (t, x) in enumerate(zip(whole, top)):  # the same word in other pieces is no other reading
-            if x != t and not (mine[j] > best[j]-2 and x != self.end and spell(whole[j:-1]).startswith(spell([x]))):
-                return False, None, []
-        lead = seen-trust*heads(sides[1], label)
+        whole, seen = self.encode(text)+[self.end], self.heads(sides[0], label)
+        if not self.reads(sides[0], whole, seen if whole == label else None):
+            return False, None, []
+        lead = seen-trust*self.heads(sides[1], label)
         own = lead[torch.arange(len(label), device=self.device), torch.tensor(label, device=self.device)]
         doubt, start = [], 0
         for i, options in enumerate(codes):
