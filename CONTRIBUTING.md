@@ -1,6 +1,6 @@
 # Contributing
 
-Thanks for helping with Ultimate-OCR-6.
+Thanks for helping with Ultimate-OCR-7.
 
 By taking part you agree to the [Code of Conduct](CODE_OF_CONDUCT.md). Report security problems privately: see [SECURITY.md](SECURITY.md).
 

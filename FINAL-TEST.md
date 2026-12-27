@@ -15,3 +15,7 @@ The checkpoint is chosen on the 18 development pages. The Dutch part is 19th-cen
 - 22 trained versions were compared on the 18 development pages. This one has the lowest Dutch error (9.85%) and is within 0.2 points of the best in English (5.48%).
 - The 16 challenge images and the number lines also decided: a version on LightOnOCR-3-0.8B read the Dutch development pages as well, but corrected misspellings that should be copied. So the third release condition was partly used to choose, and is no independent proof.
 - The untouched base in the second condition is Xiaomi-OCR-0. The other readers are measured for information only.
+
+## Outcome, 27 December 2026
+
+The test ran once. Version 7 Q8 met all conditions, in English by 0.05 points (542 errors against 546 for version 6). See [RESULTS.md](RESULTS.md).

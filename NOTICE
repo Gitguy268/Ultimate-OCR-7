@@ -66,3 +66,10 @@ The pilot uses original Dutch and English text rendered with locally
 installed fonts. Font files and rendered images are not distributed.
 The review application and character recognizer are new. No private
 corrections or third-party handwriting corpora are part of this pilot.
+
+Ultimate-OCR-7 additions
+The reader starts again from Xiaomi-OCR-0, not from an earlier Ultimate-OCR.
+Its training data and their licences are listed in NOTICE-notes.
+Evaluation only, no images included: GNHK test pages (CC BY 4.0), Haarlem
+notarial deeds (CC BY 4.0) and the WarLet example letters
+(https://zenodo.org/records/8108347).
