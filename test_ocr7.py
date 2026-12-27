@@ -7,6 +7,7 @@ import unittest
 
 from checker import accept
 from compare import against, score
+from ink import judge, near
 from page_eval import DEV, notes
 from prepare import HELD, blocks, lonely, volume
 from train7 import groups_of, load_rows, old_units
@@ -45,6 +46,18 @@ class Rules(unittest.TestCase):
         self.assertTrue(accept(row, .9))
         self.assertFalse(accept(dict(row, reading='toezichthoudendende'), .9))
         self.assertFalse(accept(dict(row, sure=.5), .9))
+
+    def test_ink_against_near_spellings(self):
+        slips = near('toezichthoudende')
+        self.assertIn('toezichthoudendende', slips)
+        self.assertIn('toezichthoudene', slips)
+        self.assertNotIn('toezichthoudende', slips)
+        self.assertIn('8761', near('8791'))
+        self.assertTrue(near('a') and near('8') and '' not in near('a'))
+        sure, doubt = dict(ink=[[-1., -9.]], guess=[[-1., -9.]]), dict(ink=[[-1., -9.], [-3., -4.]], guess=[[-1., -9.], [-1., -12.]])
+        self.assertGreater(judge(sure), 0)   # the ink says so more than the language does
+        self.assertLess(judge(doubt), 0)     # one word only wins because it is the likelier word
+        self.assertGreater(judge(dict(ink=[[-1.]], guess=[[-2.]])), 0)  # a lone punctuation mark has no rivals
 
     def test_crop_with_an_unlabelled_line_is_refused(self):
         mine, before, inside = (0, 95, 100), (0, 0, 100), (0, 50, 100)

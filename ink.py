@@ -16,7 +16,7 @@ import re
 from PIL import Image
 import torch
 
-from checker import rows
+from checker import rows, same
 from model import EXTRACT, adapt_all, inputs
 from train7 import old_units
 
@@ -136,15 +136,20 @@ if __name__ == '__main__':
     p.add_argument('manifest', type=Path)
     p.add_argument('--out', type=Path, required=True)
     p.add_argument('--old-units', action='store_true')
+    p.add_argument('--read', type=Path, help='readings from checker.py: score only labels that were read the same')
     p.add_argument('--seconds', type=float, default=math.inf)
     p.add_argument('--stop', type=float, default=-math.inf, help='stop at the first word that trails this far')
     p.add_argument('--every', type=int, default=1)
     args = p.parse_args()
     import time
     done = {json.loads(line)['path'] for line in args.out.read_text(encoding='utf-8').splitlines()} if args.out.exists() else set()
+    todo = list(rows(args.manifest))[::args.every]
+    if args.read:
+        good = {r['path'] for r in map(json.loads, args.read.read_text(encoding='utf-8').splitlines()) if same(r['text'], r['reading'])}
+        todo = [r for r in todo if r['path'] in good]
     ink, start = Ink(args.base, args.adapter, args.old_units), time.monotonic()
     with args.out.open('a', encoding='utf-8') as out:
-        for row in list(rows(args.manifest))[::args.every]:
+        for row in todo:
             if row['path'] in done:
                 continue
             if time.monotonic()-start > args.seconds:
