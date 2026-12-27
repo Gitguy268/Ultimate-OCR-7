@@ -20,7 +20,7 @@ from model import EXTRACT, adapt_all, inputs
 from prepare import HELD, volume
 from sources import approved
 
-SHARE = {'GNHK': .34, 'Haarlem notarial deeds': .2, 'PenGPT': .2, 'PenGPT misspelled': .12, 'Cross-outs': .06, 'SYNTH-OCR': .08}
+SHARE = {'GNHK': .34, 'Haarlem notarial deeds': .2, 'PenGPT': .2, 'PenGPT misspelled': .12, 'Cross-outs': .03, 'SYNTH-OCR': .11}
 
 def load_rows(folders):
     groups = {}
