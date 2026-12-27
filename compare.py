@@ -90,6 +90,14 @@ def against(new, old, group, mode='plain', rounds=4000):
     spread = sorted(rate(some, 0)-rate(some, 1) for some in (rng.choices(pages, k=len(pages)) for _ in range(rounds)))
     return dict(new=rate(pages, 0), old=rate(pages, 1), low=spread[int(.025*rounds)], high=spread[int(.975*rounds)], pages=len(pages))
 
+def printed(pilot):
+    """The lines version 6 was tested on, its 16 challenge images and scanned digits, as (kind, name, image, text)."""
+    from benchmark import cases
+    from challenge import cases as challenge, digits
+    for kind, some in ((None, cases(pilot)), ('challenge', challenge()), ('digits', digits())):
+        for i, (category, image, text, _) in enumerate(some):
+            yield kind or category, f'{kind or category}-{i}', image, text
+
 def run(samples, models, out, slots=3):
     out.mkdir(parents=True, exist_ok=True)
     for name, m in models.items():
@@ -105,7 +113,8 @@ def run(samples, models, out, slots=3):
 
 if __name__ == '__main__':
     p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    p.add_argument('suite', choices=['dev', 'final'], help='final is opened once, after the checkpoint is chosen')
+    p.add_argument('suite', choices=['dev', 'print', 'final'], help='print: printed prompts, challenge images and digits; final is opened once, after the checkpoint is chosen')
+    p.add_argument('--pilot', type=Path, default=Path('data/pilot'), help='test lines of version 6')
     p.add_argument('models', type=Path)
     p.add_argument('--gnhk', type=Path, default=Path('data/gnhk/test.parquet'))
     p.add_argument('--warlet', type=Path, default=Path('data/warlet/Examples_HTR_Model.zip'))
@@ -115,7 +124,7 @@ if __name__ == '__main__':
     p.add_argument('--new', help='final: the reader to hold against all others')
     args = p.parse_args()
     from page_eval import final, pages
-    samples = list(pages(args.gnhk, args.warlet) if args.suite == 'dev' else final(args.gnhk, args.deeds, args.sheets))
+    samples = list(pages(args.gnhk, args.warlet) if args.suite == 'dev' else printed(args.pilot) if args.suite == 'print' else final(args.gnhk, args.deeds, args.sheets))
     models = json.loads(args.models.read_text())
     run(samples, models, args.out)
     if args.new:
