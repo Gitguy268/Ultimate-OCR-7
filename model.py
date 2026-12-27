@@ -29,7 +29,7 @@ def inputs(proc, im, question=EXTRACT, target=None):
               + '<|im_end|>\n<|im_start|>assistant\n<think>\n\n</think>\n\n')
     x = proc(text=[prompt], images=[im], return_tensors='pt')
     if target is not None:
-        ids = proc.tokenizer.encode(target, add_special_tokens=False)
+        ids = list(target) if not isinstance(target, str) else proc.tokenizer.encode(target, add_special_tokens=False)
         ids.append(proc.tokenizer.convert_tokens_to_ids('<|im_end|>'))
         y = torch.tensor([ids])
         for k, extra in [('input_ids', y), ('attention_mask', torch.ones_like(y)),

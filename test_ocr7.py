@@ -9,11 +9,13 @@ from checker import accept
 from compare import against, score
 from page_eval import DEV, notes
 from prepare import HELD, blocks, lonely, volume
-from train7 import groups_of, load_rows
+from train7 import groups_of, load_rows, old_units
 
 ROW = dict(image='a.jpg', text='een', corrected='een', language='nl', writer='w', page='p', category='line', split='train', source='PenGPT', license='CC0-1.0', attribution='x',
            origin='y', transforms=[], verified=True, training_rights_verified=True, sha256='0')
 DATA = Path(__file__).with_name('data')
+
+BASE = DATA.resolve().parent/'base/xiaomi/tokenizer.json'
 
 def words(text):
     return ' '.join(re.findall(r'\w+', text.lower()))
@@ -56,6 +58,15 @@ class Rules(unittest.TestCase):
         self.assertEqual(sorted(i for p in parts for i in p), list(range(6)))
         for p in parts:
             self.assertTrue(len(p) == 1 or max(images[i].width for i in p)**2/1024*len(p) <= 1000)
+
+    @unittest.skipUnless(BASE.exists(), 'needs the base model')
+    def test_old_units_spell_the_same_text(self):
+        from tokenizers import Tokenizer
+        whole, encode = Tokenizer.from_file(str(BASE)), old_units(BASE)
+        text = 'De dokter vindt het één keer goed,\nmaar jullie hoor ik meteen: € 12,50.'
+        self.assertGreaterEqual(max(whole.encode(text, add_special_tokens=False).ids), 151643)
+        self.assertLess(max(encode(text)), 151643)
+        self.assertEqual(whole.decode(encode(text)), text)
 
     def test_held_out_volume_is_skipped(self):
         page = sorted(HELD)[0]+'_0001'

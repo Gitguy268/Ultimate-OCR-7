@@ -55,6 +55,15 @@ def picture(row, r=None, edge=1280):
     k = 64/min(im.size)
     return im.resize((max(64, round(im.width*k)), max(64, round(im.height*k)))) if k > 1 else im
 
+def old_units(tokenizer_json, limit=151643):
+    """An encoder that spells with the units below `limit` only. Xiaomi-OCR-0 never learned the later ones, which hold most Dutch words."""
+    from tokenizers import Tokenizer
+    spec = json.loads(Path(tokenizer_json).read_text(encoding='utf-8'))
+    ids = spec['model']['vocab']
+    spec['model']['merges'] = [m for m in spec['model']['merges'] if ids[''.join(m) if isinstance(m, list) else m.replace(' ', '', 1)] < limit]
+    small = Tokenizer.from_str(json.dumps(spec))
+    return lambda text: small.encode(text, add_special_tokens=False).ids
+
 def collate(proc, images, texts):
     """Right-padded batch. Returns the inputs and a mask of the positions that predict an answer token."""
     one = [inputs(proc, im, EXTRACT, text) for im, text in zip(images, texts)]
@@ -80,12 +89,12 @@ def groups_of(images, tokens):
         part.append(i)
     yield part
 
-def batches(proc, groups, args):
+def batches(proc, groups, args, encode):
     """Prepared steps of `accumulate` examples, made in the background so the GPU does not wait."""
     feed = stream(groups, args.seed)
     def make(rows):
         images = [picture(row, random.Random(seed), args.edge) for row, seed in rows]
-        return [collate(proc, [images[i] for i in g], [rows[i][0]['text'] for i in g]) for g in groups_of(images, args.tokens)]
+        return [collate(proc, [images[i] for i in g], [encode(rows[i][0]['text']) for i in g]) for g in groups_of(images, args.tokens)]
     with ThreadPoolExecutor(3) as pool:
         waiting = []
         while True:
@@ -116,6 +125,7 @@ def main():
     p.add_argument('--accumulate', type=int, default=8)
     p.add_argument('--tokens', type=int, default=2600, help='image tokens on the GPU at once')
     p.add_argument('--edge', type=int, default=1280, help='longest side of a training image')
+    p.add_argument('--old-units', action='store_true', help='spell the labels with the older vocabulary: needed for Xiaomi-OCR-0')
     p.add_argument('--rank', type=int, default=32)
     p.add_argument('--lr', type=float, default=2e-4)
     p.add_argument('--every', type=int, default=2000, help='examples between checks')
@@ -138,6 +148,7 @@ def main():
     net.train()
     opt = torch.optim.AdamW(params.values(), lr=args.lr, weight_decay=.01)
     scaler = torch.amp.GradScaler(device, enabled=device == 'cuda')
+    encode = old_units(args.base/'tokenizer.json') if args.old_units else str
     groups = load_rows(args.data)
     print({k: len(v) for k, v in groups.items()}, sum(v.numel() for v in params.values()), 'parameters', flush=True)
     dev = [json.loads(line) for line in args.dev.read_text(encoding='utf-8').splitlines()]
@@ -146,11 +157,11 @@ def main():
         net.eval()
         out = {}
         for lang in ('nl', 'en'):
-            part = [losses(net, *collate(proc, [picture(dict(path=args.dev.parent/d['image']), edge=args.edge)], [d['text']]), device, half).item() for d in dev if d['language'] == lang]
+            part = [losses(net, *collate(proc, [picture(dict(path=args.dev.parent/d['image']), edge=args.edge)], [encode(d['text'])]), device, half).item() for d in dev if d['language'] == lang]
             out[lang] = round(sum(part)/len(part), 4)
         net.train()
         return out
-    history, start, feed = [dict(examples=0, dev=check())], time.monotonic(), batches(proc, groups, args)
+    history, start, feed = [dict(examples=0, dev=check())], time.monotonic(), batches(proc, groups, args, encode)
     print(history[-1], flush=True)
     seen, running, skipped = 0, [], 0
     while seen < args.examples:
@@ -192,7 +203,7 @@ def main():
 def save(params, args, history, base_sha, name):
     save_file({k: v.detach().half().cpu() for k, v in params.items()}, args.out/f'{name}.safetensors',
               metadata={'model': 'Ultimate-OCR-7', 'examples': str(history[-1]['examples']), 'base_sha256': base_sha})
-    (args.out/'training.json').write_text(json.dumps(dict(model='Ultimate-OCR-7', base_sha256=base_sha, rank=args.rank, lr=args.lr, seed=args.seed, share=SHARE,
+    (args.out/'training.json').write_text(json.dumps(dict(model='Ultimate-OCR-7', base_sha256=base_sha, rank=args.rank, lr=args.lr, seed=args.seed, old_units=args.old_units, edge=args.edge, share=SHARE,
                                                           parameters=sum(v.numel() for v in params.values()), history=history), indent=2)+'\n')
 
 if __name__ == '__main__':

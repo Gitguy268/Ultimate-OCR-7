@@ -11,7 +11,7 @@ from safetensors.torch import load_file, save_file
 
 ROOT = Path(__file__).resolve().parent
 
-def merge(base, out, model, run, adapter='adapter.safetensors'):
+def merge(base, out, model, run, adapter='adapter.safetensors', strength=1.):
     if base.resolve() == out.resolve():
         raise ValueError("Choose a separate output directory")
     folder = run
@@ -39,7 +39,7 @@ def merge(base, out, model, run, adapter='adapter.safetensors'):
         key = k.removesuffix('a.weight')
         dst = key + 'weight'
         original = tensors[dst]
-        update = 2 * delta[key+'b.weight'] @ delta[k]
+        update = strength * 2 * delta[key+'b.weight'] @ delta[k]
         merged = (original.float() + update).to(original.dtype)
         if not torch.isfinite(merged).all() or torch.equal(merged, original):
             raise ValueError(dst)
@@ -57,6 +57,7 @@ def merge(base, out, model, run, adapter='adapter.safetensors'):
     metrics=folder/'training.json'
     record=json.loads(metrics.read_text())
     record['exported_examples']=int(meta['examples'])
+    record['strength']=strength
     (out/'training.json').write_text(json.dumps(record,indent=2)+'\n')
     save_file(tensors, out/'model.safetensors.tmp',metadata={'format':'pt'})
     (out/'model.safetensors.tmp').replace(out/'model.safetensors')
@@ -68,6 +69,7 @@ if __name__ == '__main__':
     p.add_argument('--base',type=Path,required=True,help='the exact model the adapter was trained on')
     p.add_argument('--run',type=Path,required=True,help='folder with adapter.safetensors and training.json')
     p.add_argument('--adapter',default='adapter.safetensors')
+    p.add_argument('--strength',type=float,default=1.,help='share of the training to apply: 0 is the base, 1 all of it')
     p.add_argument('--output',type=Path,default=ROOT/'build')
     args=p.parse_args()
-    merge(args.base,args.output/args.model,args.model,args.run,args.adapter)
+    merge(args.base,args.output/args.model,args.model,args.run,args.adapter,args.strength)
