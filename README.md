@@ -32,7 +32,7 @@ A word that is crossed out so heavily that it can't be read becomes `[doorgehaal
 
 ## Studio for macOS
 
-Studio shows the reading next to the page, marks uncertain words and lets you correct them. It uses the version 7 reader and, if you want, the Autocorrect model of version 6. You need Python 3.12 with Tk, llama.cpp, Tesseract and Poppler.
+Studio shows the reading next to the page, marks uncertain words and lets you correct them. It uses the version 7 reader and, if you want, the Autocorrect model of version 6. You need Python 3.12 with Tk, llama.cpp, Tesseract and Poppler. With Homebrew that is `brew install python-tk@3.12 llama.cpp tesseract poppler`.
 
 ```sh
 git clone https://github.com/Gitguy268/Ultimate-OCR-7.git && cd Ultimate-OCR-7
@@ -76,6 +76,8 @@ LLAMA_CPP=/path/to/llama.cpp bash build.sh BASE RUN build adapter-12000.safetens
 python compare.py dev MODELS.json --out eval/dev
 python -m unittest -v
 ```
+
+The training code and all tests also need `requirements-training.txt`.
 
 `ink.py` checks labels: it compares how likely the ink is for a label and for spellings close to it.
 
