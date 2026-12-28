@@ -2,7 +2,7 @@
 
 The test of version 7 is spent. This one uses pages that no version was trained, chosen or tested on.
 
-- Dutch: one crop per page from other 19th-century ministries in the Nationaal Archief (inventories 2.04, 2.06, 2.10 without 2.10.01 and 2.10.02, 2.12 and 2.13, [10.5281/zenodo.19450810](https://doi.org/10.5281/zenodo.19450810)). Neither version trained on this set.
+- Dutch: one crop per page from other ministries in the Nationaal Archief, 307 crops with 23,691 characters (inventories 2.04, 2.06, 2.10 without 2.10.01 and 2.10.02, 2.12 and 2.13, [10.5281/zenodo.19450810](https://doi.org/10.5281/zenodo.19450810)). Neither version trained on this set. It is a mix of handwriting, filled-in forms, print and typed pages of the 19th and 20th century, with a few lines in other languages.
 - English: crops of the GNHK test pages that version 7 did not use.
 - Reported apart, and no release rule: one crop per page from Ministry of Colonies volumes kept out of training. Version 7.1 learns from other volumes of that archive, so this favours it.
 - Score and interval are as in [FINAL-TEST.md](FINAL-TEST.md): character errors with layout marks, line breaks and quote style ignored, 95% from 4,000 draws of whole pages.
@@ -31,3 +31,7 @@ Sentences used while building it are not in this test.
 ## Studio
 
 Studio is released with whichever reader passes. If 7.1 fails, it stays on version 7.
+
+## Corrected on the same day, before any model had read the test
+
+The first text called the Dutch part 19th-century handwriting. Looking at 40 of the crops showed the mix described above. The crops themselves and the release rules did not change.

@@ -159,6 +159,15 @@ def colonies(args):
 def ministries(args):
     return haarlem(args, 'Other ministries')
 
+def downward(heights, step):
+    """Every line is below the one before, or beside it. Margin notes are often listed in another order than they are read."""
+    return all(b > a-.3*step for a, b in zip(heights, heights[1:]))
+
+def drawn(line):
+    """Some lines have a baseline without a single point."""
+    base = line.find('{*}Baseline')
+    return base is not None and bool(base.get('points'))
+
 def haarlem(args, source='Haarlem notarial deeds'):
     w, r = Writer(args.out, source), random.Random(7)
     ground, folder = args.input
@@ -177,10 +186,14 @@ def haarlem(args, source='Haarlem notarial deeds'):
         image, crops = Image.open(path).convert('RGB'), []
         k = image.width/int(page.get('imageWidth'))
         def line_at(line):
-            shape = line.find('{*}Baseline') if line.find('{*}Baseline') is not None else line.find('{*}Coords')
+            shape = line.find('{*}Baseline') if drawn(line) else line.find('{*}Coords')
             return [tuple(float(v)*k for v in p.split(',')) for p in shape.get('points').split()]
         def flat(b):
             return min(x for x, _ in b), sum(y for _, y in b)/len(b), max(x for x, _ in b)
+        for region in page.findall('.//{*}TextRegion'):
+            for line in region.findall('{*}TextLine'):
+                if not drawn(line) and (line.find('{*}Coords') is None or not line.find('{*}Coords').get('points')):
+                    region.remove(line)  # it has no place on the page
         every = [flat(line_at(line)) for line in page.findall('.//{*}TextLine')]
         for region in page.findall('.//{*}TextRegion'):
             lines = []
@@ -188,7 +201,7 @@ def haarlem(args, source='Haarlem notarial deeds'):
                 base = line_at(line)
                 text = (line.findtext('{*}TextEquiv/{*}Unicode') or '').strip()
                 custom = line.get('custom', '')
-                bad = not text or line.find('{*}Baseline') is None or 'unclear' in custom or 'gap' in custom or 'abbrev' in custom or 'strikethrough' in custom or re.search(r'[^\w\s.,:;!?()/"\'&+*%€ƒ£°½¼¾’‘–-]', text)
+                bad = not text or not drawn(line) or 'unclear' in custom or 'gap' in custom or 'abbrev' in custom or 'strikethrough' in custom or re.search(r'[^\w\s.,:;!?()/"\'&+*%€ƒ£°½¼¾’‘–-]', text)
                 lines.append((base, None if bad else text))
             middle = sorted((sum(y for _, y in b)/len(b)) for b, _ in lines)
             gaps = sorted(b-a for a, b in zip(middle, middle[1:]) if b-a > 8)
@@ -199,7 +212,7 @@ def haarlem(args, source='Haarlem notarial deeds'):
             own = {id(b): f for b, _, f in lines}
             for part in blocks(r, [(b, t) for b, t, _ in lines], 6):
                 box = around([b for b, _ in part])
-                if max(b[3]-b[1] for b, _ in part) < 1.9*step and sum(len(t) for _, t in part) > 8 and lonely(box, [own[id(b)] for b, _ in part], every, step):
+                if max(b[3]-b[1] for b, _ in part) < 1.9*step and sum(len(t) for _, t in part) > 8 and downward([own[id(b)][1] for b, _ in part], step) and lonely(box, [own[id(b)] for b, _ in part], every, step):
                     crops.append(((max(0, box[0]-.3*step), max(0, box[1]), min(image.width, box[2]+.3*step), min(image.height, box[3])), part))
         for box, part in r.sample(crops, min(len(crops), args.per_page)):  # from the whole page, not only its top
             w.add(image.crop(tuple(round(v) for v in box)), '\n'.join(t for _, t in part), 'nl', file.stem, file.stem, 'line' if len(part) == 1 else 'block', split='test' if args.final else 'train')

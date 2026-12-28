@@ -10,7 +10,7 @@ from checker import accept
 from compare import against, score
 from ink import judge, near
 from page_eval import DEV, notes
-from prepare import HELD, blocks, columns, held, lonely, volume
+from prepare import HELD, blocks, colonies, columns, downward, held, lonely, volume
 from train7 import groups_of, load_rows, old_units
 
 ROW = dict(image='a.jpg', text='een', corrected='een', language='nl', writer='w', page='p', category='line', split='train', source='PenGPT', license='CC0-1.0', attribution='x',
@@ -65,6 +65,10 @@ class Rules(unittest.TestCase):
         self.assertTrue(lonely((0, 0, 100, 133), [mine], [mine, before], 100))
         self.assertFalse(lonely((0, 0, 100, 133), [mine], [mine, before, inside], 100))
 
+    def test_lines_go_down_the_page(self):
+        self.assertTrue(downward([100, 95, 200, 300], 100))
+        self.assertFalse(downward([200, 100, 300], 100))
+
     def test_groups_hold_every_image_once_within_the_budget(self):
         from PIL import Image
         images = [Image.new('L', (32*w, 32*w)) for w in (30, 4, 10, 11, 40, 5)]
@@ -112,6 +116,23 @@ class Rules(unittest.TestCase):
                 r, _, b = Image.open(d/'out/gnhk-columns'/row['image']).getpixel((20, 20))
                 self.assertEqual(row['text'].splitlines()[0], 'red' if r > b else 'blue')
                 self.assertEqual(len(row['text'].splitlines()), 8)
+
+    def test_lines_without_a_place_do_not_stop_the_page(self):
+        from PIL import Image
+        line = lambda y, points, text: f'<TextLine><Coords points="{points and f"10,{y-40} 700,{y+10}"}"/><Baseline points="{points}"/><TextEquiv><Unicode>{text}</Unicode></TextEquiv></TextLine>'
+        rows = [line(y, f'10,{y} 700,{y}', f'een gewone regel {y}') for y in (100, 160, 220, 280)]
+        rows.insert(2, line(0, '', 'zonder plaats'))
+        page = f'<PcGts xmlns="x"><Page imageFilename="NL-HaNA_2.10.01_5_0001.jpg" imageWidth="800" imageHeight="400"><TextRegion>{"".join(rows)}</TextRegion></Page></PcGts>'
+        self.assertFalse(held('NL-HaNA_2.10.01_5_0001'))
+        with tempfile.TemporaryDirectory() as d:
+            d = Path(d)
+            (d/'NL-HaNA_2.10.01_5_0001.xml').write_text(page)
+            Image.new('RGB', (800, 400), 'white').save(d/'NL-HaNA_2.10.01_5_0001.jpg')
+            made = colonies(SimpleNamespace(input=[d, d], out=d/'out', limit=9, per_page=9, final=False))
+            made.manifest.close()
+            text = (d/'out/ministry-of-colonies/train.jsonl').read_text()
+        self.assertIn('een gewone regel', text)
+        self.assertNotIn('zonder plaats', text)
 
     def test_blocks_keep_order_and_stop_at_unreadable_lines(self):
         import random
