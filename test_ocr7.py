@@ -154,5 +154,15 @@ class Rules(unittest.TestCase):
         seen = {words(line) for r in rows for line in r['text'].splitlines()}
         self.assertFalse({s for s in lines & seen if len(s.split()) > 3})
 
+    @unittest.skipUnless((DATA/'final71/ministry-of-colonies').exists(), 'needs the prepared data of 7.1')
+    def test_nothing_of_the_new_test_in_training(self):
+        read = lambda *parts: [json.loads(line) for part in parts for m in (DATA/part).glob('*/train.jsonl') for line in m.read_text(encoding='utf-8').splitlines()]
+        train, test = read('open71', 'pack71'), read('final71')
+        self.assertFalse({r['page'] for r in train} & {r['page'] for r in test})
+        self.assertFalse({volume(r['page']) for r in train if 'NL-' in r['page']} & {volume(r['page']) for r in test})
+        self.assertFalse({r['sha256'] for r in train} & {r['sha256'] for r in test})
+        lines = lambda rows: {words(line) for r in rows for line in r['text'].splitlines() if len(line.split()) > 5}
+        self.assertFalse(lines(train) & lines(test))
+
 if __name__ == '__main__':
     unittest.main()
