@@ -13,9 +13,14 @@ Training data. No images are included here.
 * GNHK (GoodNotes Handwriting Kollection), CC BY 4.0.
   A. W. C. Lee, J. Chung and M. Lee, "GNHK: A Dataset for English Handwriting
   in the Wild", ICDAR 2021. https://github.com/GoodNotes/GNHK-dataset
-  Changes: training pages scaled down and cropped into lines and blocks.
+  Changes: training pages scaled down and cropped into lines and blocks, some of them
+  placed side by side as two columns.
 * Notarial deeds from Haarlem, CC BY 4.0. Noord-Hollands Archief and Nationaal
   Archief. https://doi.org/10.5281/zenodo.3906480
+  Changes: pages cropped into lines and blocks.
+* Archive of the Ministry of Colonies, 1814-1900, CC BY 4.0. Nationaal Archief,
+  L. Keijser and V. Noppe.
+  https://doi.org/10.5281/zenodo.19549948
   Changes: pages cropped into lines and blocks.
 * Handwritten cross-outs, CC BY 4.0. G. H. Pathirage and others, IJDAR 2026.
   https://doi.org/10.1007/s10032-026-00603-8
