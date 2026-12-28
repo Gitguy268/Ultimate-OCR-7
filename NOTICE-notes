@@ -25,4 +25,11 @@ Training data. No images are included here.
 * Pages and misspelled words written by PenGPT-Local (Apache License 2.0),
   https://github.com/Gitguy268/PenGPT-Local, with sentences from Common Voice (CC0 1.0).
 
+Autocorrect. These are installed separately and are not part of this repository.
+* Harper by Automattic, Apache License 2.0. https://github.com/Automattic/harper
+* Hunspell, LGPL 2.1 or GPL or MPL. https://github.com/hunspell/hunspell
+* Dutch dictionary by OpenTaal, Revised BSD License or CC BY 3.0.
+  https://github.com/OpenTaal/opentaal-hunspell
+wordcounts.json holds how often words occur in Common Voice sentences (CC0 1.0).
+
 See LICENSE for the Apache License 2.0.

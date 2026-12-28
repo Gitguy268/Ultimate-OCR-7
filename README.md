@@ -32,7 +32,7 @@ A word that is crossed out so heavily that it can't be read becomes `[doorgehaal
 
 ## Studio for macOS
 
-Studio shows the reading next to the page, marks uncertain words and lets you correct them. It uses the version 7 reader and, if you want, the Autocorrect model of version 6. You need Python 3.12 with Tk, llama.cpp, Tesseract and Poppler. With Homebrew that is `brew install python-tk@3.12 llama.cpp tesseract poppler`.
+Studio shows the reading next to the page, marks uncertain words and lets you correct them. Words that no dictionary knows are red, and **Fix spelling** repairs the clear ones in one go. You need Python 3.12 with Tk and a few tools. With Homebrew that is `brew install python-tk@3.12 llama.cpp tesseract poppler harper hunspell`.
 
 ```sh
 git clone https://github.com/Gitguy268/Ultimate-OCR-7.git && cd Ultimate-OCR-7
@@ -43,6 +43,17 @@ python studio.py page.png --autocorrect
 ```
 
 `fetch.py` checks every file against its SHA-256. Add `--quant Q5_K_M` for the smaller files. After this you can also double-click **Run Studio.command**.
+
+## Autocorrect
+
+The reader copies what is written, slips included. `--autocorrect` repairs them afterwards, on your own computer and without a second model: [Harper](https://github.com/Automattic/harper) checks English, and [Hunspell](https://hunspell.github.io) with the [OpenTaal](https://www.opentaal.org) dictionary checks Dutch.
+
+```sh
+python ocr.py note.png --handwriting --autocorrect --caption off --out note
+python spelling.py text.txt
+```
+
+A word changes only if neither language knows it, it is in small letters and one common word is clearly meant. Names, numbers, codes and old spelling such as "menschen" stay as they are. Every change is listed in `description.md`.
 
 For files and folders of text there is a command line:
 
