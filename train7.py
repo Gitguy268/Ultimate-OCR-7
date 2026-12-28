@@ -17,10 +17,10 @@ from safetensors.torch import save_file
 import torch
 
 from model import EXTRACT, adapt_all, inputs
-from prepare import HELD, volume
+from prepare import held
 from sources import approved
 
-SHARE = {'GNHK': .3, 'Haarlem notarial deeds': .17, 'PenGPT': .14, 'PenGPT misspelled': .18, 'Printed misspelled': .11, 'Cross-outs': .03, 'SYNTH-OCR': .07}
+SHARE = {'GNHK': .22, 'GNHK columns': .04, 'Haarlem notarial deeds': .16, 'Ministry of Colonies': .19, 'PenGPT': .15, 'PenGPT misspelled': .11, 'Printed misspelled': .07, 'Cross-outs': .02, 'SYNTH-OCR': .04}
 
 def load_rows(folders):
     groups = {}
@@ -29,9 +29,9 @@ def load_rows(folders):
             r = json.loads(line)
             if r['split'] != 'train' or not approved(r):
                 raise ValueError(f"{manifest}: {r.get('image')} is not approved for training")
-            if volume(r['page']) in HELD:
+            if held(r['page']):
                 continue
-            kind = r['source']+(' misspelled' if r['category'] == 'misspelled' else '')
+            kind = r['source']+(' '+r['category'] if r['category'] in ('misspelled', 'columns') else '')
             if kind not in SHARE:  # LvW-Handwriting copies the hands of the final test
                 raise ValueError(f'{manifest}: {kind} is not part of this training')
             groups.setdefault(kind, []).append(dict(r, path=manifest.parent/r['image']))

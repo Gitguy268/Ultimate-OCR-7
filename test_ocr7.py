@@ -3,13 +3,14 @@ import json
 from pathlib import Path
 import re
 import tempfile
+from types import SimpleNamespace
 import unittest
 
 from checker import accept
 from compare import against, score
 from ink import judge, near
 from page_eval import DEV, notes
-from prepare import HELD, blocks, lonely, volume
+from prepare import HELD, blocks, columns, held, lonely, volume
 from train7 import groups_of, load_rows, old_units
 
 ROW = dict(image='a.jpg', text='een', corrected='een', language='nl', writer='w', page='p', category='line', split='train', source='PenGPT', license='CC0-1.0', attribution='x',
@@ -85,6 +86,32 @@ class Rules(unittest.TestCase):
         page = sorted(HELD)[0]+'_0001'
         self.assertEqual(volume(page), sorted(HELD)[0])
         self.assertEqual(self.load(source='Haarlem notarial deeds', license='CC-BY-4.0', page=page), {})
+
+    def test_only_colonial_volumes_of_the_national_archive_are_trained_on(self):
+        self.assertTrue(held('NL-HaNA_2.04.01_4021_0001'))
+        pages = [f'NL-HaNA_2.10.0{1+i%2}_{i}_0001' for i in range(2000)]
+        self.assertTrue(70 < sum(map(held, pages)) < 130)
+        self.assertEqual(held(pages[5]), held(pages[5].replace('_0001', '_0044')))  # whole volumes
+        some = next(p for p in pages if held(p))
+        self.assertEqual(self.load(source='Ministry of Colonies', license='CC-BY-4.0', page=some), {})
+        with self.assertRaises(ValueError):
+            self.load(source='Other ministries', license='CC-BY-4.0')
+
+    def test_left_column_is_read_first(self):
+        from PIL import Image
+        with tempfile.TemporaryDirectory() as d:
+            d = Path(d)
+            with (d/'train.jsonl').open('w') as f:
+                for name, color in (('red', (200, 0, 0)), ('blue', (0, 0, 200))):
+                    Image.new('RGB', (300, 240), color).save(d/f'{name}.jpg')
+                    print(json.dumps(dict(ROW, image=f'{name}.jpg', text='\n'.join([name]*4))), file=f)
+            columns(SimpleNamespace(input=[d], out=d/'out', limit=6))
+            made = [json.loads(line) for line in (d/'out/gnhk-columns/train.jsonl').open()]
+            self.assertEqual(len(made), 6)
+            for row in made:
+                r, _, b = Image.open(d/'out/gnhk-columns'/row['image']).getpixel((20, 20))
+                self.assertEqual(row['text'].splitlines()[0], 'red' if r > b else 'blue')
+                self.assertEqual(len(row['text'].splitlines()), 8)
 
     def test_blocks_keep_order_and_stop_at_unreadable_lines(self):
         import random
