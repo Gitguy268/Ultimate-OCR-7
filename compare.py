@@ -113,7 +113,7 @@ def run(samples, models, out, slots=3):
 
 if __name__ == '__main__':
     p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    p.add_argument('suite', choices=['dev', 'print', 'final'], help='print: printed prompts, challenge images and digits; final is opened once, after the checkpoint is chosen')
+    p.add_argument('suite', choices=['dev', 'print', 'final', 'final71'], help='print: printed prompts, challenge images and digits; the final ones are opened once, after the checkpoint is chosen')
     p.add_argument('--pilot', type=Path, default=Path('data/pilot'), help='test lines of version 6')
     p.add_argument('models', type=Path)
     p.add_argument('--gnhk', type=Path, default=Path('data/gnhk/test.parquet'))
@@ -121,16 +121,17 @@ if __name__ == '__main__':
     p.add_argument('--out', type=Path, required=True)
     p.add_argument('--deeds', type=Path, default=Path('data/final-nl/test.jsonl'))
     p.add_argument('--sheets', type=Path, default=Path('data/sheets.jsonl'))
+    p.add_argument('--crops', type=Path, default=Path('data/final71'), help='final71: the folder with its crops')
     p.add_argument('--new', help='final: the reader to hold against all others')
     args = p.parse_args()
-    from page_eval import final, pages
-    samples = list(pages(args.gnhk, args.warlet) if args.suite == 'dev' else printed(args.pilot) if args.suite == 'print' else final(args.gnhk, args.deeds, args.sheets))
+    from page_eval import final, final71, pages
+    samples = list(pages(args.gnhk, args.warlet) if args.suite == 'dev' else printed(args.pilot) if args.suite == 'print' else final71(args.crops) if args.suite == 'final71' else final(args.gnhk, args.deeds, args.sheets))
     models = json.loads(args.models.read_text())
     run(samples, models, args.out)
     if args.new:
         results = {n: json.loads((args.out/f'{n}.json').read_text()) for n in models}
         for name in models:
-            for title, group in (('Dutch', ['nl']), ('English', ['en', 'sheets'])):
-                if name != args.new:
+            for title, group in (('Dutch', ['nl']), ('English', ['en', 'sheets']), ('Colonies', ['colonies'])):
+                if name != args.new and any(r['language'] in group for r in results[name]['rows']):
                     c = against(results[args.new], results[name], group)
                     print(f"{title:8} {args.new} {c['new']:.2%}  {name} {c['old']:.2%}  difference {c['new']-c['old']:+.2%} ({c['low']:+.2%} to {c['high']:+.2%}, {c['pages']} pages)")
