@@ -256,6 +256,9 @@ if __name__=='__main__':
         from personal import Profile
         profile=Profile(args.profile)
         tempfile.tempdir=str(profile.root)
+    tcl=Path(sys.base_prefix)/'lib/tcl8.6'
+    if tcl.is_dir():
+        os.environ.setdefault('TCL_LIBRARY',str(tcl))  # Python from uv does not find it from inside a virtual environment
     root=tk.Tk()
     root.withdraw()
     path=args.image or filedialog.askopenfilename()
