@@ -1,5 +1,6 @@
 """Version 7: what may be trained on, and the label checker. The data tests need the prepared folders in data/."""
 import json
+import random
 from pathlib import Path
 import re
 import tempfile
@@ -153,6 +154,15 @@ class Rules(unittest.TestCase):
         lines |= {words(json.loads(line)['text']) for line in sheets.read_text().splitlines()} if sheets.exists() else set()
         seen = {words(line) for r in rows for line in r['text'].splitlines()}
         self.assertFalse({s for s in lines & seen if len(s.split()) > 3})
+
+    def test_printed_sums_are_right_and_keep_their_spaces(self):
+        from corpus import sums
+        r = random.Random(1)
+        for line in (sums(r) for _ in range(500)):
+            self.assertNotRegex(line, r'\d[+=×÷]\d')
+            if '=' in line:
+                a, b = (eval(side.replace('×', '*').replace('÷', '/')) for side in line.split(' = '))
+                self.assertEqual(a, b, line)
 
     @unittest.skipUnless((DATA/'final71/ministry-of-colonies').exists(), 'needs the prepared data of 7.1')
     def test_nothing_of_the_new_test_in_training(self):
