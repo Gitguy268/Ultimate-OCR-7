@@ -1,24 +1,24 @@
 # Ultimate-OCR-7
 
-Reads handwriting and print in Dutch and English on your own computer. On old Dutch handwriting it makes less than half the mistakes of version 6.
+Reads handwriting and print in Dutch and English on your own computer. Version 7.1 reads Dutch archive pages better than version 7 and has a new Autocorrect and Studio.
 
-[Model](https://huggingface.co/Lucasgitguy-co/Ultimate-OCR-7) · [Results](RESULTS.md) · [Test rules](FINAL-TEST.md) · [Version 6](https://github.com/Gitguy268/Ultimate-OCR-6)
+[Model](https://huggingface.co/Lucasgitguy-co/Ultimate-OCR-7) · [Results](RESULTS.md) · [Test rules](FINAL-TEST-7.1.md) · [Version 6](https://github.com/Gitguy268/Ultimate-OCR-6)
 
 ## Accuracy
 
-Characters read wrong, on pages that were kept out of training. The rules were [written down](FINAL-TEST.md) before any version 7 model saw them, and the test ran once.
+Characters read wrong, on pages that were kept out of training. The rules were [written down](FINAL-TEST-7.1.md) before training, and the test ran once.
 
-| Reader | Dutch, 50 notarial deeds | English, 24 notes and 385 words and sentences |
+| Reader | Dutch, 307 pieces of archive pages | English, 334 pieces of notes |
 |---|---:|---:|
-| **Ultimate-OCR-7 Q8** | **10.90%** | **7.08%** |
-| **Ultimate-OCR-7 Q5** | **10.89%** | **5.00%** |
-| Ultimate-OCR-6 Q8 | 24.59% | 7.13% |
-| Ultimate-OCR-5 Q5 | 24.24% | 8.71% |
-| Xiaomi-OCR-0, the model it starts from | 19.67% | 7.18% |
+| **7.1 Q8** | **6.51%** | **9.03%** |
+| **7.1 Q5** | **6.61%** | **9.03%** |
+| 7 Q8 | 7.05% | 9.30% |
+| Xiaomi-OCR-0, the model it starts from | 9.86% | 10.92% |
 
-- The Dutch gain is large. The deeds are 19th-century handwriting from the same archive as part of the training data, though from other volumes. No open photos of modern Dutch notes were found to test on.
-- The English gain of Q8 is not proven. The 95% range of its difference with version 6 is −5.5 to +5.7 points. One page with two columns decides it: Q8 mixes the columns there, and Q5 does not.
-- It still reads about 1 in 10 characters of difficult handwriting wrong. Check names, dates and numbers against the page.
+- The Dutch gain is small but proven: the 95% range of the difference with version 7 is −0.96 to −0.15 points. The English gain is not proven (−0.64 to +0.13).
+- The Dutch pages are handwriting, forms, print and typed pages from the 19th and 20th century. No open photos of modern Dutch notes were found to test on.
+- On an [earlier test](RESULTS.md#results-of-version-7) with only old Dutch handwriting, version 7 made less than half the mistakes of version 6.
+- Difficult handwriting still goes wrong often. Check names, dates and numbers against the page.
 
 ## Read an image
 
@@ -44,6 +44,13 @@ python studio.py page.png --autocorrect
 
 `fetch.py` checks every file against its SHA-256. Add `--quant Q5_K_M` for the smaller files. After this you can also double-click **Run Studio.command**.
 
+For files and folders of text there is a command line:
+
+```sh
+python ocr.py scan.jpg report.pdf --caption off --out reports
+python ocr.py note.png --handwriting --caption off --out note
+```
+
 ## Autocorrect
 
 The reader copies what is written, slips included. `--autocorrect` repairs them afterwards, on your own computer and without a second model: [Harper](https://github.com/Automattic/harper) checks English, and [Hunspell](https://hunspell.github.io) with the [OpenTaal](https://www.opentaal.org) dictionary checks Dutch.
@@ -53,14 +60,9 @@ python ocr.py note.png --handwriting --autocorrect --caption off --out note
 python spelling.py text.txt
 ```
 
-A word changes only if neither language knows it, it is in small letters and one common word is clearly meant. Names, numbers, codes and old spelling such as "menschen" stay as they are. Every change is listed in `description.md`.
+A word changes only if neither language knows it, it is in small letters and one common word is clearly meant. Names, numbers, codes and most old spelling, such as "menschen", stay as they are. Every change is listed in `description.md`.
 
-For files and folders of text there is a command line:
-
-```sh
-python ocr.py scan.jpg report.pdf --caption off --out reports
-python ocr.py note.png --handwriting --caption off --out note
-```
+In a test it repaired 73% of common Dutch and 83% of common English misspellings, and turned 4 to 6% of them into another wrong word. It still modernises some old spelling, so leave it off for old documents.
 
 <details>
 <summary>Modes for handwriting</summary>
@@ -79,11 +81,12 @@ python ocr.py note.png --handwriting --caption off --out note
 <details>
 <summary>Train and build it yourself</summary>
 
-`prepare.py` turns the sources in [NOTICE-notes](NOTICE-notes) into training images, `train7.py` trains, and `build.sh` merges the result with Xiaomi-OCR-0 and makes the GGUF files. Training took a little over two hours on a free Kaggle T4.
+`prepare.py` turns the sources in [NOTICE-notes](NOTICE-notes) into training images, `train7.py` trains, and `build.sh` merges the result with Xiaomi-OCR-0 and makes the GGUF files. Version 7.1 is the weighted sum of [three training runs](RESULTS.md#training), about eight hours in total on a Kaggle T4 and an Apple M4.
 
 ```sh
 python train7.py --help
-LLAMA_CPP=/path/to/llama.cpp bash build.sh BASE RUN build adapter-12000.safetensors .5
+python -m tools.average RUN/adapter.safetensors A.safetensors .175 B.safetensors .175 C.safetensors .35
+LLAMA_CPP=/path/to/llama.cpp bash build.sh BASE RUN build
 python compare.py dev MODELS.json --out eval/dev
 python -m unittest -v
 ```

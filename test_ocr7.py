@@ -155,6 +155,14 @@ class Rules(unittest.TestCase):
         seen = {words(line) for r in rows for line in r['text'].splitlines()}
         self.assertFalse({s for s in lines & seen if len(s.split()) > 3})
 
+    def test_average_of_adapters(self):
+        import torch
+        from tools.average import average
+        one, two = ({'x.a.weight': torch.rand(2, 5), 'x.b.weight': torch.rand(4, 2)} for _ in range(2))
+        both = average([(one, .5), (two, .25)])
+        want = .5*one['x.b.weight']@one['x.a.weight']+.25*two['x.b.weight']@two['x.a.weight']
+        self.assertTrue(torch.allclose(both['x.b.weight']@both['x.a.weight'], want))
+
     def test_printed_sums_are_right_and_keep_their_spaces(self):
         from corpus import sums
         r = random.Random(1)
