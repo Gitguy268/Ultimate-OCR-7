@@ -38,11 +38,11 @@ The first text called the Dutch part 19th-century handwriting. Looking at 40 of 
 
 ## The version that takes the test
 
-Chosen on 29 December 2026, before the test was opened: `avg71-half`, a weighted sum of three training runs (.175, .175 and .35). It was picked from 27 versions on the 18 development pages, the print set and the copied misspellings, so those scores flatter it.
+Chosen on 29 December 2026, before the test was opened: `avg71-half`, a weighted sum of three training runs (.175, .175 and .35). It was picked from 31 versions on the 18 development pages, the print set and the copied misspellings, so those scores flatter it.
 
 | | Dutch pages | English pages | Printed prompts | Challenge images | Numbers | Copied: handwritten / printed |
 |---|---:|---:|---:|---:|---:|---:|
 | Version 7 Q8 | 9.85% | 5.48% | 0 | 1 | 0 | 28 / 95 |
 | `avg71-half` Q8 | 9.03% | 5.37% | 0 | 1 | 0 | 34 / 95 |
 
-Two versions scored lower on the Dutch pages (8.58%) but read a printed sum without its spaces or made more mistakes in English, so they did not meet the rules above. The files that take the test are built with `build.sh`, as they would be released.
+Nine versions scored lower on the Dutch pages (8.58% to 9.01%), but all nine read the printed sum `788 + 33 = 821` without its spaces, so they did not meet rule 3. The files that take the test are built with `build.sh`, as they would be released.
