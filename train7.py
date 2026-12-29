@@ -10,6 +10,7 @@ import json
 import math
 from pathlib import Path
 import random
+import re
 import time
 
 from PIL import Image
@@ -17,10 +18,10 @@ from safetensors.torch import save_file
 import torch
 
 from model import EXTRACT, adapt_all, inputs
-from prepare import HELD, volume
+from prepare import held
 from sources import approved
 
-SHARE = {'GNHK': .3, 'Haarlem notarial deeds': .17, 'PenGPT': .14, 'PenGPT misspelled': .18, 'Printed misspelled': .11, 'Cross-outs': .03, 'SYNTH-OCR': .07}
+SHARE = {'GNHK': .22, 'GNHK columns': .04, 'Haarlem notarial deeds': .16, 'Ministry of Colonies': .19, 'PenGPT': .07, 'PenGPT 2.1': .08, 'PenGPT misspelled': .11, 'Printed misspelled': .07, 'Printed sums': .08, 'Cross-outs': .02, 'SYNTH-OCR': .04}
 
 def load_rows(folders):
     groups = {}
@@ -29,9 +30,11 @@ def load_rows(folders):
             r = json.loads(line)
             if r['split'] != 'train' or not approved(r):
                 raise ValueError(f"{manifest}: {r.get('image')} is not approved for training")
-            if volume(r['page']) in HELD:
+            if held(r['page']):
                 continue
-            kind = r['source']+(' misspelled' if r['category'] == 'misspelled' else '')
+            kind = r['source']+(' '+r['category'] if r['category'] in ('misspelled', 'columns', '2.1', 'sums') else '')
+            if kind == 'GNHK columns' and re.search(r'\d[+=]\d', r['text']):  # sums without spaces, repeated by the pairing: print lost its spaces too
+                continue
             if kind not in SHARE:  # LvW-Handwriting copies the hands of the final test
                 raise ValueError(f'{manifest}: {kind} is not part of this training')
             groups.setdefault(kind, []).append(dict(r, path=manifest.parent/r['image']))

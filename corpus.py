@@ -27,6 +27,15 @@ FIXES = dict(vandag='vandaag', gistren='gisteren', midag='middag', natuulijk='na
              gebeurdt='gebeurt', spellling='spelling', hebb='heb', kinderenen='kinderen')
 NAMES = 'Meike Thijs Noëlle Joris Yara Sem Lotte Noor Samir Zoë Alex Finn Mo Jay Levi'.split()
 
+def sums(r):
+    """A printed line with a sum, price, date or telephone number, with the usual spaces."""
+    n = lambda most: r.randint(1, 10**r.randint(1, most))
+    a, b = n(4), n(3)
+    money = f"{r.choice(['€ ', '€ ', '$', '£'])}{n(4)}{r.choice(',.')}{r.randint(0, 99):02}"
+    day = f'{r.randint(1, 28):02}{r.choice("-/")}{r.randint(1, 12):02}{r.choice("-/")}{r.randint(1950, 2030)}'
+    return r.choice([f'{a} + {b} = {a+b}', f'{a+b} - {b} = {a}', f'{a} × {b} = {a*b}', f'{a*b} ÷ {b} = {a}', f'{a} + {b} + {n(3)}', f'{a} × {b}', f'{money}  {r.randint(1, 99)}%', f'{money} + {money}',
+                     f'{day}  {r.randint(0, 23):02}:{r.randint(0, 59):02}', f'0{r.randint(1, 8)} {r.randint(0, 9999):04} {r.randint(0, 9999):04}', f'{r.randint(1, 60)} × {money}', f'{a} = {b} + {a-b}' if a > b else f'{b} = {a} + {b-a}'])
+
 def phrase(r, group):
     who = r.choice(NAMES)
     when = r.choice('vandaag morgen gistren vandag straks maandag donderdag zondag'.split())

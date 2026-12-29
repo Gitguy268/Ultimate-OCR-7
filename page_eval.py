@@ -72,6 +72,15 @@ def final(gnhk, deeds, sheets):
             yield group, f'{page}/{path.stem}', Image.open(path).convert('RGB'), r['text']
     yield from islice(notes(gnhk), DEV, None)
 
+def final71(folder):
+    """The test of 7.1, see FINAL-TEST-7.1.md. Opened once."""
+    for name, group in (('other-ministries', 'nl'), ('gnhk', 'en'), ('ministry-of-colonies', 'colonies')):
+        for line in (folder/name/'train.jsonl').read_text(encoding='utf-8').splitlines():
+            r = json.loads(line)
+            if r['split'] != 'test':
+                raise ValueError(f"{name}/{r['image']} is not a test crop")
+            yield group, f"{r['page']}/{name}-{Path(r['image']).stem}", Image.open(folder/name/r['image']).convert('RGB'), r['text']
+
 def evaluate(samples, reader, auto=None):
     totals = defaultdict(Counter)
     rows = []

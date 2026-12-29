@@ -5,7 +5,7 @@ https://huggingface.co/xiaomi-research/Xiaomi-OCR-0
 Revision bbd8cf8d21f256b3644b44cb860f3a7cecb93c30
 The upstream model is based on Qwen3.5-0.8B (Apache License 2.0).
 
-200 projections were adapted with rank-32 residuals, applied at half strength.
+200 projections were adapted with residuals of three training runs, averaged.
 The GGUF files quantize the decoder and separate its fused projections.
 No earlier Ultimate-OCR weights, personal examples or test images are included.
 
@@ -13,9 +13,14 @@ Training data. No images are included here.
 * GNHK (GoodNotes Handwriting Kollection), CC BY 4.0.
   A. W. C. Lee, J. Chung and M. Lee, "GNHK: A Dataset for English Handwriting
   in the Wild", ICDAR 2021. https://github.com/GoodNotes/GNHK-dataset
-  Changes: training pages scaled down and cropped into lines and blocks.
+  Changes: training pages scaled down and cropped into lines and blocks, some of them
+  placed side by side as two columns.
 * Notarial deeds from Haarlem, CC BY 4.0. Noord-Hollands Archief and Nationaal
   Archief. https://doi.org/10.5281/zenodo.3906480
+  Changes: pages cropped into lines and blocks.
+* Archive of the Ministry of Colonies, 1814-1900, CC BY 4.0. Nationaal Archief,
+  L. Keijser and V. Noppe.
+  https://doi.org/10.5281/zenodo.19549948
   Changes: pages cropped into lines and blocks.
 * Handwritten cross-outs, CC BY 4.0. G. H. Pathirage and others, IJDAR 2026.
   https://doi.org/10.1007/s10032-026-00603-8
@@ -24,5 +29,12 @@ Training data. No images are included here.
   Changes: a selection of Dutch and English pages, scaled down.
 * Pages and misspelled words written by PenGPT-Local (Apache License 2.0),
   https://github.com/Gitguy268/PenGPT-Local, with sentences from Common Voice (CC0 1.0).
+
+Autocorrect. These are installed separately and are not part of this repository.
+* Harper by Automattic, Apache License 2.0. https://github.com/Automattic/harper
+* Hunspell, LGPL 2.1 or GPL or MPL. https://github.com/hunspell/hunspell
+* Dutch dictionary by OpenTaal, Revised BSD License or CC BY 3.0.
+  https://github.com/OpenTaal/opentaal-hunspell
+wordcounts.json holds how often words occur in Common Voice sentences (CC0 1.0).
 
 See LICENSE for the Apache License 2.0.

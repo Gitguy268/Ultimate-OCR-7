@@ -273,12 +273,11 @@ def handwriting(im,reader,args,profile=None):
         options['others']=others
     return compare(im,reader,args.mode,rotate=args.rotate,**options)
 
-def correct(im,content,reader,args):
+def correct(content,args):
     if not args.autocorrect or not content:
         return content,[]
-    folder=args.auto_dir or reader.folder.with_name('Ultimate-OCR-6-Autocorrect')
-    revised=Reader(True,folder,args.quant)(thumbnail(im,1600))
-    return guard_rewrite(content,revised)
+    from spelling import fix
+    return fix(content)
 
 def transcribe(part, reader, args):
     if part.image is None or (part.text.strip() and '\ufffd' not in part.text and not args.force_ocr):
@@ -288,7 +287,7 @@ def transcribe(part, reader, args):
         return '', ['Uniform image.']
     if args.handwriting:
         result=handwriting(im,reader,args)
-        content,flags=correct(im,result.text,reader,args)
+        content,flags=correct(result.text,args)
         return content,result.review()+flags
     rows=layout(im,args.lang) if shutil.which('tesseract') else []
     if not rows and shutil.which('tesseract'):
@@ -298,7 +297,7 @@ def transcribe(part, reader, args):
     second=layout(im,args.lang,edge=3200) if rows and max(im.size)>1100 else []
     review=verify_codes(im,rows,neural,reader)
     content,flags=combine(rows,neural,False,second)
-    content,edits=correct(im,content,reader,args)
+    content,edits=correct(content,args)
     return content,review+flags+edits
 
 def main():
@@ -306,7 +305,6 @@ def main():
     parser.add_argument('input',type=Path,nargs='+')
     parser.add_argument('--out',type=Path,required=True,help='New directory for text.txt and description.md')
     parser.add_argument('--model-dir',type=Path)
-    parser.add_argument('--auto-dir',type=Path)
     parser.add_argument('--quant',choices=['Q5_K_M','Q8_0'],help='Prefer Q8 when installed, otherwise Q5')
     parser.add_argument('--mode',choices=['fast','balanced','accurate','maximum'],default='balanced')
     parser.add_argument('--rotate',type=float,help='Counterclockwise degrees instead of automatic orientation')
@@ -317,11 +315,15 @@ def main():
     parser.add_argument('--edge',type=int,default=1200)
     parser.add_argument('--handwriting',action='store_true')
     parser.add_argument('--force-ocr',action='store_true')
-    parser.add_argument('--autocorrect',action='store_true')
+    parser.add_argument('--autocorrect',action='store_true',help='Repair clear misspellings with Harper (English) and Hunspell (Dutch)')
     parser.add_argument('--caption',choices=['auto','off'],default='auto')
     args=parser.parse_args()
     if not 128<=args.edge<=2048:
         parser.error('Choose an edge between 128 and 2048 pixels')
+    if args.autocorrect:
+        from spelling import missing
+        if missing():
+            parser.error('Autocorrect needs '+', '.join(missing()))
     if args.out.exists():
         parser.error('Output directory already exists. Use a new directory.')
     if args.profile:

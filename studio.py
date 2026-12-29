@@ -1,7 +1,9 @@
 """Offline Ultimate-OCR-7-Studio for a single image."""
 import argparse
 import hashlib
+import os
 from pathlib import Path
+import sys
 import tempfile
 import tkinter as tk
 from tkinter import filedialog, messagebox, ttk
@@ -9,7 +11,7 @@ from tkinter import filedialog, messagebox, ttk
 from PIL import Image,ImageTk
 from documents import read
 from ocr import handwriting,thumbnail
-from ocr import Reader,guard_rewrite
+from ocr import Reader
 
 def replace_word(result,index,chosen):
     word=result.words[index]
@@ -21,8 +23,27 @@ def replace_word(result,index,chosen):
         later.start+=delta
         later.end+=delta
 
+def suggest(result):
+    """Put spelling options on the words of a result. Returns {word index: text} for the changes that are safe."""
+    from spelling import proofread
+    edits,remarks=proofread(result.text)
+    safe={}
+    for i,w in enumerate(result.words):
+        token=w.text
+        for e in sorted((e for e in edits if w.start<=e.start and e.end<=w.end),key=lambda e:-e.start):
+            a,b=e.start-w.start,e.end-w.start
+            w.alternatives[:0]=[o for o in (w.text[:a]+x+w.text[b:] for x in dict.fromkeys([e.new]*bool(e.new)+e.options)) if o not in w.alternatives]
+            w.flags.append(e.note or 'not in the dictionary')
+            if e.new:
+                token=token[:a]+e.new+token[b:]
+        if token!=w.text:
+            safe[i]=token
+    result.notes.extend(f'Line {result.text.count(chr(10),0,a)+1} · “{result.text[a:b]}” · {message}'+(f' {" / ".join(options)}' if options else '') for a,b,message,options in remarks)
+    return safe
+
 class Studio:
-    def __init__(self,root,im,result,before,profile,out):
+    def __init__(self,root,im,result,before,profile,out,safe=None):
+        self.safe=safe or {}
         self.root=root
         self.im=im
         self.result=result
@@ -36,7 +57,7 @@ class Studio:
         self.zoom=1
         self.focus=None
         self.remember=tk.BooleanVar(value=False)
-        root.title('Ultimate OCR 6   /   Studio')
+        root.title('Ultimate OCR 7.1   /   Studio')
         root.geometry('1200x770')
         root.minsize(890,560)
         bar=ttk.Frame(root,padding=14)
@@ -44,6 +65,9 @@ class Studio:
         self.status=ttk.Label(bar,font=('Helvetica',16,'bold'))
         self.status.pack(side='left')
         ttk.Button(bar,text='Save review',command=self.save).pack(side='right')
+        self.spell=ttk.Button(bar,text=f'Fix spelling ({len(self.safe)})',command=self.fix_spelling)
+        if self.safe:
+            self.spell.pack(side='right')
         if profile:
             ttk.Checkbutton(bar,text='Learn approved words on SDrive',variable=self.remember).pack(side='right')
         body=ttk.Panedwindow(root,orient=tk.HORIZONTAL)
@@ -94,7 +118,8 @@ class Studio:
             tag=f'w{i}'
             self.text.tag_add(tag,f'1.0+{w.start}c',f'1.0+{w.end}c')
             color='#c9eddc' if i in self.done or w.score>=.90 else '#ffebbb' if w.score>=.7 else '#ffc8c2'
-            self.text.tag_configure(tag,background=color,underline=i==self.index)
+            unknown=i not in self.done and 'not in the dictionary' in w.flags
+            self.text.tag_configure(tag,background=color,underline=i==self.index,foreground='#b3261e' if unknown else '#172732')
             self.text.tag_bind(tag,'<Button-1>',lambda e,n=i:self.select(n))
         self.text.configure(state='disabled')
 
@@ -156,6 +181,16 @@ class Studio:
             self.status.config(text='Review complete')
         return 'break'
 
+    def fix_spelling(self):
+        """Make every safe change that was not reviewed by hand. Reject still brings back what the model read."""
+        for i,token in self.safe.items():
+            if i not in self.done:
+                replace_word(self.result,i,token)
+                self.done.add(i)
+        self.safe={}
+        self.spell.pack_forget()
+        self.select(self.index)
+
     def decide(self,accept):
         if not self.result.words:
             return
@@ -201,6 +236,8 @@ class Studio:
         self.status.config(text=f'Saved to {self.out.name}')
 
 if __name__=='__main__':
+    if sys.platform=='darwin':
+        os.environ.setdefault('OCR_METAL','1')  # the processor takes minutes for a page
     p=argparse.ArgumentParser()
     p.add_argument('image',type=Path,nargs='?')
     p.add_argument('--profile')
@@ -211,7 +248,7 @@ if __name__=='__main__':
     p.add_argument('--previous',type=Path)
     p.add_argument('--model-dir',type=Path)
     p.add_argument('--quant',choices=['Q8_0','Q5_K_M'])
-    p.add_argument('--autocorrect',action='store_true')
+    p.add_argument('--autocorrect',action='store_true',help='Suggest spelling with Harper (English) and Hunspell (Dutch)')
     p.add_argument('--mode',choices=['fast','balanced','accurate','maximum'],default='balanced')
     args=p.parse_args()
     profile=None
@@ -219,6 +256,9 @@ if __name__=='__main__':
         from personal import Profile
         profile=Profile(args.profile)
         tempfile.tempdir=str(profile.root)
+    tcl=Path(sys.base_prefix)/'lib/tcl8.6'
+    if tcl.is_dir():
+        os.environ.setdefault('TCL_LIBRARY',str(tcl))  # Python from uv does not find it from inside a virtual environment
     root=tk.Tk()
     root.withdraw()
     path=args.image or filedialog.askopenfilename()
@@ -231,16 +271,16 @@ if __name__=='__main__':
     im=next(read(path)).image
     if im is None:
         p.error('Choose an image')
+    if args.autocorrect:
+        from spelling import missing
+        if missing():
+            p.error('Autocorrect needs '+', '.join(missing()))
+    safe={}
     reader=Reader(folder=args.model_dir,quant=args.quant)
     result=handwriting(im,reader,args,profile)
     if args.autocorrect:
-        proposed=Reader(True,reader.folder.with_name('Ultimate-OCR-6-Autocorrect'),args.quant)(thumbnail(im,1600))
-        safe,flags=guard_rewrite(result.text,proposed)
-        result.notes.extend(flag for flag in flags if flag.startswith("Rejected"))
-        for w,token in zip(result.words,safe.split()):
-            if w.text!=token:
-                w.alternatives.insert(0,token)
+        safe=suggest(result)
     before=Reader(folder=args.previous)(thumbnail(im,1600)) if args.previous else None
-    Studio(root,im,result,before,profile,out)
+    Studio(root,im,result,before,profile,out,safe)
     root.deiconify()
     root.mainloop()
